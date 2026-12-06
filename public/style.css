@@ -131,6 +131,7 @@ input:not([type=checkbox]):not([type=file]),select,textarea:not(.inputarea){bord
 /* Local model visibility preferences. */
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .model-settings{max-width:760px}.model-settings .card-subtitle{line-height:1.9}.model-settings-list{margin:24px 0;padding:0;border:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}
+#model-catalog-refresh{flex-shrink:0;white-space:nowrap}
 .model-setting-row{display:flex;align-items:center;gap:12px;min-width:0;min-height:56px;border-radius:12px;padding:12px 14px;background:var(--surface-alt);cursor:pointer;font-size:13px}.model-setting-row input{flex:0 0 18px;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:var(--blue);box-shadow:none}.model-setting-row span{min-width:0;overflow-wrap:anywhere}.model-setting-row small{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}.settings-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}.settings-actions>span{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.model-settings-list{grid-template-columns:minmax(0,1fr)}.model-setting-row{font-size:14px}.model-settings .card-subtitle{font-size:13px}}
 @media(max-height:740px) and (min-width:701px){.sidebar nav{gap:6px}.sidebar .nav-item{padding-top:10px;padding-bottom:10px}}

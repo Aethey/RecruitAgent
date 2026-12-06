@@ -53,6 +53,7 @@ export class Diagnostics {
 export function loggedAI(ai: AI, log: Diagnostics): AI {
   return {
     models:() => ai.models(), setModel:id => ai.setModel(id), visionModel:() => ai.visionModel(),
+    ...(ai.refreshModels ? { refreshModels: ai.refreshModels.bind(ai) } : {}),
     status:() => ai.status(), login:interaction => ai.login(interaction),
     async ask(prompt, signal, progress, mode = 'algorithm', images, userLanguage) {
       const requestId = randomUUID(), started = Date.now();

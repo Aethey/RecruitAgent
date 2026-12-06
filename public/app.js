@@ -55,6 +55,9 @@ const $ = selector => element(selector);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const date = value => new Date(value).toLocaleString(languageTag(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 let config, state, account, settings;
+/** @type {import('../src/shared/ai/types.ts').ModelCatalogStatus} */
+let modelCatalogStatus = 'disconnected';
+let catalogPending = false;
 let currentId = null, feedbackTab = "hints", selectedReview = null;
 let currentMode = "algorithm";
 let activeJob = null, actionPending = false, modelPending = false, taskSource = null, pollTimer = null;
@@ -81,14 +84,14 @@ const voiceDemo = createVoiceDemo({ api, escape, pageHeading });
 const pageContext = createPageContext({ editorValue, editorSelection, hasEditor });
 const chat = createChat({ api, escape, date, toast, startTask, selectModel, beginLogin,
   getAccount: () => account, getModels: () => (config?.models ?? []).filter(model => !settings || settings.visibleModels.includes(model.id)),
-  getBusy: () => (!!activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending, getActiveJob: () => activeJob, pageContext });
+  getBusy: () => (!!activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending || catalogPending, getActiveJob: () => activeJob, pageContext });
 const teacher = createTeacher({ api, escape, date, startTask, stopTeacher, selectModel, beginLogin,
   getCurrent: () => {
     const p = state?.problems.find(p => p.id === currentId);
     return p && currentMode === 'algorithm' && location.hash === `#practice/${p.id}` && hasEditor() ? { problemId: p.id, title: p.title, code: editorValue() } : null;
   },
   getAccount: () => account, getModels: () => (config?.models ?? []).filter(model => !settings || settings.visibleModels.includes(model.id)),
-  getBusy: () => !!activeJob || actionPending || modelPending, getActiveJob: () => activeJob, getSettings: () => settings?.teacher });
+  getBusy: () => !!activeJob || actionPending || modelPending || catalogPending, getActiveJob: () => activeJob, getSettings: () => settings?.teacher });
 
 
 function toast(message) {
@@ -99,16 +102,17 @@ function setAccount(value) {
   account = value;
   $("#auth-dot").classList.toggle("muted", !account.authenticated);
   $("#auth-button-label").textContent = account.authenticated ? t("ui.codexConnected") : t("ui.connectCodex");
-  modelPicker.update(config.models.filter(model => !settings || settings.visibleModels.includes(model.id) || model.id === account.model), account.model);
+  modelPicker.update(config.models.filter(model => !settings || settings.visibleModels.includes(model.id) || model.id === account.model), account.model || t('ui.notSelected'));
   updateButtons();
 }
 function updateButtons() {
   const busy = !!activeJob || actionPending || modelPending;
-  elements("[data-ai]").forEach(button => { (/** @type {HTMLButtonElement} */ (button)).disabled = actionPending || modelPending || (!!activeJob && activeJob.kind !== 'teacher'); });
+  elements("[data-ai]").forEach(button => { (/** @type {HTMLButtonElement} */ (button)).disabled = actionPending || modelPending || catalogPending || (!!activeJob && activeJob.kind !== 'teacher'); });
   $("#auth-button").disabled = busy;
-  modelPicker.setDisabled(actionPending || modelPending || (!!activeJob && activeJob.kind !== 'teacher'));
+  modelPicker.setDisabled(actionPending || modelPending || catalogPending || !config.models.length || (!!activeJob && activeJob.kind !== 'teacher'));
+  if ($('#model-catalog-refresh')) $('#model-catalog-refresh').disabled = busy || catalogPending;
   elements('[data-model-visibility]').forEach(input => { (/** @type {HTMLButtonElement} */ (input)).disabled = busy || (/** @type {HTMLInputElement} */ (input)).value === account.model; });
-  if ($('#settings-save')) $('#settings-save').disabled = busy;
+  if ($('#settings-save')) $('#settings-save').disabled = busy || catalogPending;
   for (const id of ['#ui-language', '#user-language']) if ($(id)) $(id).disabled = busy;
   if ($('#teacher-trigger')) $('#teacher-trigger').disabled = busy;
   if ($('#teacher-idle-seconds')) $('#teacher-idle-seconds').disabled = busy || $('#teacher-trigger').value === 'manual';
@@ -264,16 +268,65 @@ function renderAnalysis() {
 function settingsDraft() {
   return { uiLanguage: $('#ui-language').value, userLanguage: $('#user-language').value, visibleModels: [...elements('[data-model-visibility]:checked')].map(input => (/** @type {HTMLInputElement} */ (input)).value), teacher: { trigger: $('#teacher-trigger').value, idleSeconds: Number($('#teacher-idle-seconds').value) } };
 }
+function modelVisibilityChanges(checked) {
+  const changes = new Map();
+  for (const { id } of config.models) {
+    const visible = checked.includes(id);
+    if (visible !== (id === account.model || settings.visibleModels.includes(id))) changes.set(id, visible);
+  }
+  return changes;
+}
+function renderModelSettings(visibleModels = settings.visibleModels) {
+  const list = $('#model-settings-options');
+  if (!list) return;
+  const message = $('#model-catalog-message');
+  message.textContent = catalogPending ? t('models.loading') : modelCatalogStatus === 'disconnected' ? t('models.connect')
+    : modelCatalogStatus === 'unavailable' ? t(config.models.length ? 'models.refreshFailed' : 'models.unavailable')
+    : config.models.length ? '' : t('models.empty');
+  message.hidden = !message.textContent;
+  $('#model-catalog-refresh').hidden = !account.authenticated;
+  list.hidden = !config.models.length;
+  list.innerHTML = `<legend class="visually-hidden">${t("ui.chooseVisibleCodexModels")}</legend>` + config.models.map(model => `<label class="model-setting-row"><input type="checkbox" data-model-visibility value="${escape(model.id)}" ${visibleModels.includes(model.id) || model.id === account.model ? 'checked' : ''} ${model.id === account.model ? 'disabled' : ''}><span>${escape(model.name)}</span>${model.id === account.model ? `<small>${t("ui.current")}</small>` : ''}</label>`).join('');
+}
+function visibleModelCount() {
+  return config.models.length ? t('app.visibleModels', { length: settings.visibleModels.length, length10: config.models.length }) : '';
+}
+async function refreshModelCatalog(force = false) {
+  if (!account?.authenticated || catalogPending || modelPending || activeJob || actionPending) return;
+  catalogPending = true;
+  const refreshStatus = $('#model-catalog-message');
+  if (refreshStatus) { refreshStatus.textContent = t('models.loading'); refreshStatus.hidden = false; }
+  updateButtons();
+  try {
+    const catalog = await api(force ? '/api/models?refresh=1' : '/api/models');
+    const changes = $('#model-settings-options') ? modelVisibilityChanges(settingsDraft().visibleModels) : new Map();
+    config = { ...config, models: catalog.models };
+    settings = { ...settings, model: catalog.model, visibleModels: catalog.visibleModels };
+    modelCatalogStatus = catalog.status;
+    catalogPending = false;
+    setAccount({ ...account, model: catalog.model });
+    const visibleModels = catalog.models.map(model => model.id).filter(id => changes.get(id) ?? catalog.visibleModels.includes(id));
+    renderModelSettings(visibleModels);
+    const message = $('#settings-message');
+    if (message && message.textContent !== t('ui.settingsChangedSaveToApply')) message.textContent = visibleModelCount();
+  } catch {
+    modelCatalogStatus = 'unavailable';
+    catalogPending = false;
+    const message = $('#model-catalog-message');
+    if (message) { message.textContent = t(config.models.length ? 'models.refreshFailed' : 'models.unavailable'); message.hidden = false; }
+  } finally { updateButtons(); }
+}
 function renderSettings(draft = settings) {
   const { visibleModels, teacher: teacherSettings } = draft;
   $('#page').innerHTML = pageHeading(t("ui.settings"), t("ui.setLanguagesPreferredModelsAndLiveTeacherTriggers")) + `
     ${createSetup({ api, escape, getAccount: () => account }).markup()}
     <section class="card flat voice-settings"><div class="section-heading"><div><h2>${t("ui.voiceDemo")}</h2><p class="card-subtitle">${t("ui.testVoiceConversationsAndConnectivity")}</p></div><a class="button flat" href="#settings/voice">${t("ui.openVoiceDemo")}</a></div></section>
-    <section class="card flat model-settings"><h2>${t("ui.visibleModels")}</h2><p class="card-subtitle">${t("ui.checkedModelsAppearInTheTopBarChat")}</p>
-      <form id="model-settings-form"><fieldset class="model-settings-list"><legend class="visually-hidden">${t("ui.chooseVisibleCodexModels")}</legend>${config.models.map(model => `<label class="model-setting-row"><input type="checkbox" data-model-visibility value="${escape(model.id)}" ${visibleModels.includes(model.id) || model.id === account.model ? 'checked' : ''} ${model.id === account.model ? 'disabled' : ''}><span>${escape(model.name)}</span>${model.id === account.model ? `<small>${t("ui.current")}</small>` : ''}</label>`).join('')}</fieldset>
+    <section class="card flat model-settings"><div class="section-heading"><div><h2>${t("ui.visibleModels")}</h2><p class="card-subtitle">${t("ui.checkedModelsAppearInTheTopBarChat")}</p></div><button id="model-catalog-refresh" class="button flat small" type="button">${t('models.refresh')}</button></div>
+      <p id="model-catalog-message" class="form-note" role="status" hidden></p>
+      <form id="model-settings-form"><fieldset class="model-settings-list" id="model-settings-options"></fieldset>
       <fieldset class="teacher-settings language-settings"><legend>${t("ui.languageSettings")}</legend><div class="teacher-settings-fields"><div class="field"><label for="ui-language">${t("ui.uILanguage")}</label><select id="ui-language" aria-describedby="ui-language-note">${Object.entries(LOCALES).map(([id, label]) => `<option value="${id}" ${id === draft.uiLanguage ? 'selected' : ''}>${label}</option>`).join('')}</select><p id="ui-language-note" class="form-note">${t("ui.languageForMenusButtonsAndInterfaceMessages")}</p></div><div class="field"><label for="user-language">${t("ui.userLanguage")}</label><select id="user-language" aria-describedby="user-language-note">${Object.entries(LOCALES).map(([id, label]) => `<option value="${id}" ${id === draft.userLanguage ? 'selected' : ''}>${label}</option>`).join('')}</select><p id="user-language-note" class="form-note">${t("ui.languageForAIGeneratedQuestionsExplanationsFeedbackAnd")}</p></div></div><p class="card-subtitle">${t("ui.theseSettingsAreIndependentExistingContentKeepsIts")}</p></fieldset>
       <fieldset class="teacher-settings"><legend>${t("ui.liveTeacher2")}</legend><div class="teacher-settings-fields"><div class="field"><label for="teacher-trigger">${t("ui.analysisTrigger")}</label><select id="teacher-trigger"><option value="idle" ${teacherSettings.trigger === 'idle' ? 'selected' : ''}>${t("ui.analyzeAfterInactivity")}</option><option value="manual" ${teacherSettings.trigger === 'manual' ? 'selected' : ''}>${t("ui.manualAnalysisOnly")}</option></select></div><div class="field"><label for="teacher-idle-seconds">${t("ui.inactivityWaitSeconds")}</label><input id="teacher-idle-seconds" type="number" min="1" max="3600" step="1" required value="${escape(teacherSettings.idleSeconds)}" ${teacherSettings.trigger === 'manual' ? 'disabled' : ''}></div></div><p id="teacher-settings-note" class="card-subtitle"></p></fieldset>
-      <div class="settings-actions"><span id="settings-message" role="status">${t("app.visibleModels", { length: settings.visibleModels.length, length10: config.models.length })}</span><button id="settings-save" class="button primary" type="submit">${t("ui.saveSettings")}</button></div></form>
+      <div class="settings-actions"><span id="settings-message" role="status">${visibleModelCount()}</span><button id="settings-save" class="button primary" type="submit">${t("ui.saveSettings")}</button></div></form>
     </section>`;
   function teacherNote() {
     const manual = $('#teacher-trigger').value === 'manual';
@@ -281,21 +334,25 @@ function renderSettings(draft = settings) {
     $('#teacher-settings-note').textContent = manual ? t("ui.typingDoesNotTriggerAnalysisClickAnalyzeCurrent") : t("ui.byDefaultAnalysisStartsAfterSecondsOfInactivity");
   }
   void createSetup({ api, escape, getAccount: () => account }).bind();
+  renderModelSettings(visibleModels);
+  $('#model-catalog-refresh').onclick = () => { void refreshModelCatalog(true); };
   teacherNote();
   $('#model-settings-form').onchange = () => { teacherNote(); $('#settings-message').textContent = t("ui.settingsChangedSaveToApply"); };
   $('#model-settings-form').onsubmit = async event => {
     event.preventDefault();
-    if (activeJob || actionPending || modelPending) return;
+    if (activeJob || actionPending || modelPending || catalogPending) return;
     const draft = settingsDraft();
+    const { visibleModels, ...preferences } = draft;
     modelPending = true; updateButtons();
     $('#settings-message').textContent = t("ui.saving");
     try {
-      settings = await api('/api/settings', 'PUT', draft);
+      const changes = modelVisibilityChanges(visibleModels);
+      settings = await api('/api/settings', 'PUT', changes.size ? { ...preferences, visibleModels } : preferences);
       const languageChanged = settings.uiLanguage !== uiLanguage();
       setLanguages(settings);
       if (languageChanged) { location.reload(); return; }
       setAccount(account);
-      if ($('#settings-message')) $('#settings-message').textContent = `${t("app.savedVisibleModels", { length: settings.visibleModels.length, length2: config.models.length })}`;
+      if ($('#settings-message')) $('#settings-message').textContent = config.models.length ? t("app.savedVisibleModels", { length: settings.visibleModels.length, length2: config.models.length }) : '';
       toast(t("ui.settingsSaved"));
     } catch (error) {
       if ($('#settings-message')) $('#settings-message').textContent = error.message;
@@ -360,7 +417,7 @@ async function codeTask(kind) {
 }
 /** @param {import('../src/generated/api-client.js').TaskPath} path */
 async function startTask(path, body, kind, options = {}) {
-  if ((activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending) return;
+  if ((activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending || catalogPending) return;
   if (!account.authenticated) { if (!options.quiet) { toast(t("ui.connectCodexBeforeStartingPractice")); await beginLogin(); } return; }
   if (kind === "analysis" && !state.stats.reviewed) { toast(t("ui.submitOneProblemForReviewBeforeAnalyzingYour")); return; }
   actionPending = true; updateButtons();
@@ -440,7 +497,7 @@ $("#task-cancel").onclick = async () => {
 };
 
 async function selectModel(model) {
-  if ((activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending) return;
+  if ((activeJob && activeJob.kind !== 'teacher') || actionPending || modelPending || catalogPending) return;
   const draft = location.hash === '#settings' ? settingsDraft() : null;
   modelPending = true; updateButtons();
   try {
@@ -481,7 +538,21 @@ async function beginLogin() {
     source.addEventListener("progress", event => { if ($("#auth-link").hidden) $("#auth-message").textContent = eventData('progress', event).message; });
     source.addEventListener("done", async () => {
       source.close(); authSource = null; loginId = null; authPromptId = null;
-      setAccount(await api("/api/auth/status")); $("#auth-dialog").close(); toast(t("ui.codexConnectedYouCanStartPracticing")); render();
+      $("#auth-dialog").close();
+      try {
+        const connected = await api('/api/auth/status');
+        config = { ...config, models: [] };
+        settings = { ...settings, model: connected.model, visibleModels: [] };
+        modelCatalogStatus = 'disconnected';
+        setAccount(connected);
+        void refreshModelCatalog(true);
+        if ($('#model-settings-options')) {
+          renderModelSettings();
+          $('#setup-text-status').textContent = t('ui.textFeaturesAreConnected');
+          $('#settings-message').textContent = '';
+        }
+        toast(t('ui.codexConnected'));
+      } catch (error) { toast(error.message); }
     });
     source.addEventListener("error", event => {
       if (!(/** @type {MessageEvent<string>} */ (event)).data) { $("#auth-message").textContent = t("ui.restoringAuthorization"); return; }
@@ -508,6 +579,7 @@ window.addEventListener("hashchange", async () => {
   // The editor still represents the old question until render changes currentId.
   try { await flushCode(); } catch (error) { toast(`${t("app.unsavedCodeKeptInThisBrowser", { message: error.message })}`); }
   selectedReview = null; render();
+  if (location.hash === '#settings') void refreshModelCatalog();
 });
 window.addEventListener("beforeunload", () => { interviewPractice.remember(); trainingPractice.remember(); studyPractice.remember(); if (currentProblem() && hasEditor()) rememberDraft(currentId, editorValue()); });
 async function init() {
@@ -515,7 +587,10 @@ async function init() {
     [config, state, account, settings] = await Promise.all([api("/api/config"), api("/api/state"), api("/api/auth/status"), api("/api/settings")]);
     setLanguages(settings);
     if (!location.hash && !account.authenticated && !state.problems.length && !(state.interviews?.length)) location.hash = '#settings';
-    setAccount(account); render();
+    setAccount(account);
+    catalogPending = false;
+    if (account.authenticated) void refreshModelCatalog();
+    render();
     await chat.init(state.activeJob);
     if (state.activeJob) watchTask(state.activeJob.id, state.activeJob.kind, state.activeJob);
     await teacher.init(state.activeJob);

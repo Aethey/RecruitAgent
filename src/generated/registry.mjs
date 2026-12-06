@@ -425,6 +425,11 @@ export const routes = {
     "path": "/api/jobs/{id}/abort",
     "response": "response_74",
     "request": "request_74"
+  },
+  "GET /api/models": {
+    "method": "GET",
+    "path": "/api/models",
+    "response": "response_75"
   }
 };
 export const modelNames = ["problem","hint","review","analysis","language","interview","interviewReview","library","recognition","notes","scenario","followup","compression","diagnosis","debrief","quiz","quizFeedback","studyImport","voiceTranslation"];

@@ -21,7 +21,7 @@ async function checkPort(port) {
 try {
   assertNodeVersion(); loadConfig();
   const port = serverPort();
-  const dependencies = ['tsx', 'esbuild', '@earendil-works/pi-coding-agent', 'pdfjs-dist', 'monaco-editor', 'cheerio', 'marked', 'dompurify', '@napi-rs/canvas', '@openai/codex', 'ajv', 'openapi-typescript', 'prettier', 'typescript', 'typescript-json-schema'];
+  const dependencies = ['tsx', 'esbuild', '@earendil-works/pi-coding-agent', 'pdfjs-dist', 'monaco-editor', 'cheerio', 'marked', 'dompurify', '@napi-rs/canvas', 'ajv', 'openapi-typescript', 'prettier', 'typescript', 'typescript-json-schema'];
   if (process.argv.includes('--check')) {
     const missing = dependencies.filter(name => !existsSync(resolve(root, 'node_modules', name, 'package.json')));
     console.log(`Node.js ${process.versions.node} · ${process.platform}/${process.arch}`);

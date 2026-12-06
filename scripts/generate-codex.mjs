@@ -5,17 +5,20 @@ import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { format } from 'prettier';
+import { codexCommand } from '../src/integrations/codex/command.mjs';
+import { loadConfig } from './runtime.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = resolve(root, 'src/generated/codex');
 const checking = process.argv.includes('--check');
+loadConfig();
+const { executable, prefix } = codexCommand();
 const scratch = await mkdtemp(join(tmpdir(), 'recruitagent-codex-'));
-const executable = resolve(root, 'node_modules/@openai/codex/bin/codex.js');
 try {
-  const version = execFileSync(process.execPath, [executable, '--version'], { encoding: 'utf8' }).trim();
-  execFileSync(process.execPath, [executable, 'app-server', 'generate-ts', '--experimental', '--out', join(scratch, 'types')], { stdio: 'pipe' });
-  execFileSync(process.execPath, [executable, 'app-server', 'generate-json-schema', '--experimental', '--out', join(scratch, 'schemas')], { stdio: 'pipe' });
-  const files = { 'version.json': JSON.stringify({ cli: version }, null, 2) + '\n' };
+  const version = execFileSync(executable, [...prefix, '--version'], { encoding: 'utf8', windowsHide: true }).trim();
+  execFileSync(executable, [...prefix, 'app-server', 'generate-ts', '--experimental', '--out', join(scratch, 'types')], { stdio: 'pipe', windowsHide: true });
+  execFileSync(executable, [...prefix, 'app-server', 'generate-json-schema', '--experimental', '--out', join(scratch, 'schemas')], { stdio: 'pipe', windowsHide: true });
+  const files = {};
   async function readTree(directory, prefix = '') {
     for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
       const path = join(directory, entry.name), name = prefix + entry.name;

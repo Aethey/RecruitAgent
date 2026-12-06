@@ -184,3 +184,4 @@ export const request_72: import('ajv').ValidateFunction<import('../contracts/api
 export const response_73: import('ajv').ValidateFunction<import('../contracts/api.ts').ApiEndpoints["GET /api/jobs/{id}"]['response']>;
 export const response_74: import('ajv').ValidateFunction<import('../contracts/api.ts').ApiEndpoints["POST /api/jobs/{id}/abort"]['response']>;
 export const request_74: import('ajv').ValidateFunction<import('../contracts/api.ts').ApiEndpoints["POST /api/jobs/{id}/abort"]['body']>;
+export const response_75: import('ajv').ValidateFunction<import('../contracts/api.ts').ApiEndpoints["GET /api/models"]['response']>;

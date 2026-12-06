@@ -2,7 +2,6 @@ import { formatMessage } from '../../generated/localizations.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import type { ServerResponse } from "node:http";
 import { AppError } from '../../shared/errors.ts';
@@ -16,6 +15,7 @@ import type { Notification, RpcMethod, RpcParams, RpcResult } from './protocol.t
 import { nativeParams, nativeResult, nativeNotification } from '../../contracts/validation.ts';
 import { Diagnostics } from '../../shared/diagnostics.ts';
 import type { VoiceDiagnosticInput } from '../../contracts/api.ts';
+import { codexCommand } from './command.mjs';
 
 export type VoiceTranscript = { role: "user" | "assistant"; text: string; done: boolean; itemId?: string; source?: "segment" | "turn" };
 export type VoiceContext = { prompt: string; instructions?: string; previewText?: string; onTranscript?: (line: VoiceTranscript) => void; onEnd?: () => Promise<void> };
@@ -97,12 +97,13 @@ export class CodexVoiceRpc implements VoiceRpc {
   static async create(dataDir: string, log = new Diagnostics(dataDir)): Promise<VoiceRpc> {
     const nativeDir = resolve(dataDir, "voice-demo");
     await mkdir(nativeDir, { recursive: true, mode: 0o700 });
-    const rpc = new CodexVoiceRpc(spawn(process.env.CODEX_BIN ?? process.execPath, [
-      ...(process.env.CODEX_BIN ? [] : [fileURLToPath(new URL("../../../node_modules/@openai/codex/bin/codex.js", import.meta.url))]),
+    const { executable, prefix } = codexCommand();
+    const rpc = new CodexVoiceRpc(spawn(executable, [
+      ...prefix,
       "app-server", "--stdio", "-c", `sqlite_home=${JSON.stringify(resolve(nativeDir,"state"))}`,
       "-c", `log_dir=${JSON.stringify(resolve(nativeDir,"logs"))}`,
       "-c", "features.apps=false", "-c", "features.plugins=false",
-    ], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, CODEX_SQLITE_HOME: resolve(nativeDir,"state") } }),log);
+    ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, CODEX_SQLITE_HOME: resolve(nativeDir,"state") } }),log);
     const traced = loggedRpc(rpc,log);
     try {
       await traced.request("initialize", { clientInfo: { name: "recruitagent_voice_demo", title: "RecruitAgent Voice Demo", version: "0.1.0" }, capabilities: { experimentalApi: true, requestAttestation: false } });
@@ -132,7 +133,7 @@ export class CodexVoiceRpc implements VoiceRpc {
   async close() {
     this.fail(new AppError(503, formatMessage('zh', "ui.voiceConnectionClosed")));
     this.listeners.clear();
-    if (this.process.exitCode !== null || this.process.signalCode !== null) return;
+    if (!this.process.pid || this.process.exitCode !== null || this.process.signalCode !== null) return;
     await new Promise<void>(resolveClose => {
       const timer = setTimeout(() => { this.process.kill("SIGKILL"); resolveClose(); }, 2000);
       this.process.once("exit", () => { clearTimeout(timer); resolveClose(); });

@@ -12402,6 +12402,82 @@
           }
         }
       }
+    },
+    "/api/models": {
+      "get": {
+        "operationId": "operation_75",
+        "responses": {
+          "2XX": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "vision": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      }
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/ModelCatalogStatus"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "visibleModels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "models",
+                    "status",
+                    "visibleModels"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26470,6 +26546,58 @@
               "body",
               "response"
             ]
+          },
+          "GET /api/models": {
+            "type": "object",
+            "properties": {
+              "response": {
+                "type": "object",
+                "properties": {
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "vision": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    }
+                  },
+                  "status": {
+                    "$ref": "#/components/schemas/ModelCatalogStatus"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "visibleModels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "model",
+                  "models",
+                  "status",
+                  "visibleModels"
+                ]
+              }
+            },
+            "required": [
+              "response"
+            ]
           }
         },
         "required": [
@@ -26487,6 +26615,7 @@
           "GET /api/language-drills/{id}",
           "GET /api/library",
           "GET /api/library/{id}",
+          "GET /api/models",
           "GET /api/problems/{id}",
           "GET /api/settings",
           "GET /api/state",
@@ -29041,6 +29170,14 @@
           "kind",
           "status"
         ]
+      },
+      "ModelCatalogStatus": {
+        "enum": [
+          "disconnected",
+          "ready",
+          "unavailable"
+        ],
+        "type": "string"
       },
       "src.contracts.api.ModelOutputs": {
         "type": "object",

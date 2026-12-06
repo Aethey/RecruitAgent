@@ -14065,6 +14065,58 @@
             "body",
             "response"
           ]
+        },
+        "GET /api/models": {
+          "type": "object",
+          "properties": {
+            "response": {
+              "type": "object",
+              "properties": {
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "vision": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  }
+                },
+                "status": {
+                  "$ref": "#/definitions/ModelCatalogStatus"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "visibleModels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "model",
+                "models",
+                "status",
+                "visibleModels"
+              ]
+            }
+          },
+          "required": [
+            "response"
+          ]
         }
       },
       "required": [
@@ -14082,6 +14134,7 @@
         "GET /api/language-drills/{id}",
         "GET /api/library",
         "GET /api/library/{id}",
+        "GET /api/models",
         "GET /api/problems/{id}",
         "GET /api/settings",
         "GET /api/state",
@@ -16636,6 +16689,14 @@
         "kind",
         "status"
       ]
+    },
+    "ModelCatalogStatus": {
+      "enum": [
+        "disconnected",
+        "ready",
+        "unavailable"
+      ],
+      "type": "string"
     },
     "src.contracts.api.ModelOutputs": {
       "type": "object",

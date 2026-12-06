@@ -24,7 +24,7 @@ import { DEFAULT_TEACHER_SETTINGS, teacherSettings } from '../features/chat/sett
 import { LANGUAGES } from '../shared/programming.ts';
 import { object, text } from '../shared/input.ts';
 import { PiAI } from '../integrations/pi/client.ts';
-import type { AI } from '../shared/ai/types.ts';
+import type { AI, ModelCatalogStatus } from '../shared/ai/types.ts';
 import { Store } from "../shared/persistence/store.ts";
 import { Tasks } from "../shared/tasks/executor.ts";
 import { Chat } from "../features/chat/service.ts";
@@ -80,10 +80,10 @@ export async function createApp(options: { dataDir?: string; ai?: AI; interviewS
   const library=new Library(store,resolve(dataDir,"library"),options.libraryReader);
   const sourceDir = options.sourceDir === null ? null : resolve(root, options.sourceDir ?? process.env.SOURCE_DIR ?? "sources");
   if(sourceDir)await library.importExisting(sourceDir);
-  const ai = loggedAI(options.ai ?? await PiAI.create(dataDir,systemPrompt,diagnostics),diagnostics);
+  const savedModel = store.snapshot().settings?.model;
+  const ai = loggedAI(options.ai ?? await PiAI.create(dataDir,systemPrompt,diagnostics,savedModel),diagnostics);
   const voiceInterviews = new VoiceInterviews(store,voice,ai);
   await voiceInterviews.recover();
-  const savedModel = store.snapshot().settings?.model;
   if (savedModel && ai.models().some(model => model.id === savedModel)) ai.setModel(savedModel);
   const materialSources = new LibraryInterviewSources(store, library, sourceDir ? new FileInterviewSources(sourceDir) : undefined);
   const interviewSources = options.interviewSources ?? materialSources;
@@ -103,6 +103,12 @@ export async function createApp(options: { dataDir?: string; ai?: AI; interviewS
     const { model } = await ai.status();
     const settings = store.snapshot().settings, saved = settings?.visibleModels;
     return { model, visibleModels: ai.models().filter(option => !saved || saved.includes(option.id) || option.id === model).map(option => option.id), teacher: settings?.teacher ?? DEFAULT_TEACHER_SETTINGS, uiLanguage: settings?.uiLanguage ?? DEFAULT_LOCALE, userLanguage: settings?.userLanguage ?? DEFAULT_LOCALE };
+  }
+  async function modelCatalog(force: boolean) {
+    const status: ModelCatalogStatus = await (ai.refreshModels?.({ force, canApply: () => !modelChanging && !tasks.activeJob() && !auth.pending })
+      ?? ai.status().then(account => account.authenticated ? 'ready' : 'disconnected'));
+    const { model, visibleModels } = await modelSettings();
+    return { models: ai.models(), status, model, visibleModels };
   }
   const server = createServer((request, response) => {
     const requestId = randomUUID(); response.setHeader('X-Request-ID',requestId);
@@ -145,6 +151,7 @@ export async function createApp(options: { dataDir?: string; ai?: AI; interviewS
         json(response, 200, { ...state, studyBatches: (state.studyBatches ?? []).map(publicBatch), study: study.overview(), trainings: (state.trainings??[]).map(publicTraining), library: (state.library??[]).map(librarySummary), languageDrills: state.languageDrills ?? [], interviews: (state.interviews ?? []).map(publicInterview), interviewJobs: state.interviewJobs ?? [], stats: statistics(state.problems), analysisStale: state.analysis ? state.analysis.basis !== evidenceBasis(state.problems) : false, activeJob: tasks.activeJob(), reviewLabel: REVIEW_LABEL }); return;
       }
       if (method === "GET" && path === "/api/config") { json(response, 200, { studyCategories: STUDY_CATEGORIES, studyFacets: STUDY_FACETS, trainingKinds:TRAINING_KINDS, diagnosisTopics:DIAGNOSIS_TOPICS, topics: TOPICS, difficulties: DIFFICULTIES, languages: LANGUAGES, models: ai.models(), libraryLimit:LIBRARY_LIMIT, languageSyllabus: LANGUAGE_SYLLABUS, interviewTypes: INTERVIEW_TYPES, interviewTopics: INTERVIEW_TOPICS, interviewSources: await interviewSources.status() }); return; }
+      if (method === 'GET' && path === '/api/models') { json(response, 200, await modelCatalog(url.searchParams.get('refresh') === '1')); return; }
       if (method === "GET" && path === "/api/chats") { json(response, 200, { threads: chats.list(), activeJob: tasks.activeJob() }); return; }
       if (method === "POST" && path === "/api/chats") { await body(request); json(response, 201, await chats.create()); return; }
       const chat = path.match(/^\/api\/chats\/([\w-]+)$/);
@@ -229,7 +236,7 @@ export async function createApp(options: { dataDir?: string; ai?: AI; interviewS
         try {
           const { model } = await ai.status();
           if (Array.isArray(ids) && !ids.includes(model)) throw new AppError(400, formatMessage('zh', "ui.keepTheCurrentModelVisibleSwitchModelsBefore"));
-          await store.update(state => { state.settings = { ...state.settings, model, ...(Array.isArray(ids) ? { visibleModels: [...ids] } : {}), ...(teacher ? { teacher } : {}), ...(uiLanguage ? { uiLanguage } : {}), ...(userLanguage ? { userLanguage } : {}) }; });
+          await store.update(state => { state.settings = { ...state.settings, model: state.settings?.model ?? model, ...(Array.isArray(ids) ? { visibleModels: [...ids] } : {}), ...(teacher ? { teacher } : {}), ...(uiLanguage ? { uiLanguage } : {}), ...(userLanguage ? { userLanguage } : {}) }; });
         } finally { modelChanging = false; }
         json(response, 200, await modelSettings()); return;
       }

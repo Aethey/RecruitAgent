@@ -2,7 +2,7 @@ import type { ClientRequest } from '../../generated/codex/ClientRequest.js';
 import type { ServerNotification } from '../../generated/codex/ServerNotification.js';
 import type { RpcResponses } from '../../generated/codex/rpc-responses.js';
 
-/** Only methods used by this adapter. Shapes and associations come from the pinned CLI. */
+/** Only methods used by this adapter. Shapes and associations come from the generated protocol. */
 export type RpcMethod = 'initialize' | 'account/read' | 'thread/start' | 'thread/unsubscribe' | 'turn/interrupt' | 'thread/realtime/listVoices' | 'thread/realtime/start' | 'thread/realtime/stop' | 'thread/realtime/appendText' | 'thread/realtime/appendSpeech';
 export type RpcParams<M extends RpcMethod> = Extract<ClientRequest, { method: M }>['params'];
 export type RpcResult<M extends RpcMethod> = RpcResponses[M];

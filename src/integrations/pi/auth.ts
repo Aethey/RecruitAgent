@@ -13,6 +13,7 @@ type Login = {
 export class Auth {
   private current?: Login;
   constructor(private ai: AI) {}
+  get pending() { return this.current?.status === 'pending'; }
   get(id: string) {
     if (this.current?.id !== id) throw new AppError(404, formatMessage('zh', "ui.theLoginFlowHasExpiredPleaseReconnect"));
     return this.current;

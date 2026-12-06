@@ -103,11 +103,13 @@ export class Tasks {
     };
     this.active = job;
     try {
-      if (!(await this.ai.status()).authenticated)
+      const { authenticated, model } = await this.ai.status();
+      if (!authenticated)
         throw new AppError(
           401,
           formatMessage("zh", "ui.pleaseConnectYourCodexSubscriptionFirst"),
         );
+      if (!model) throw new AppError(409, formatMessage('zh', 'models.unavailable'));
     } catch (error) {
       this.active = undefined;
       throw error;

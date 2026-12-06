@@ -103,11 +103,11 @@ Copy `.env.example` to `.env` and edit it as needed. It is loaded at startup; en
 | `PORT` | `3000`: local server port |
 | `DATA_DIR` | `./data`: learning records, credentials and original documents |
 | `SOURCE_DIR` | `./sources`: compatible import of existing PDFs and Markdown; optional |
-| `PI_MODEL` | `gpt-5.5`: initial text model; a saved model selection takes precedence |
+| `PI_MODEL` | Optional initial text model ID. A saved selection takes precedence when available |
 | `CODEX_BIN` | `codex`: CLI path for voice features |
 | `OPEN_BROWSER` | `1` in the launcher; set to `0` to disable automatic browser opening |
 
-Restart after changing configuration. If the port is busy, change `PORT`. The model list comes from the backend SDK; choose models and their visibility in the interface.
+Restart after changing configuration. If the port is busy, change `PORT`. Use **Refresh models** in Settings to update the list for the connected Codex account.
 
 Existing `data/state.json` and document folders remain compatible. Once you save a new question source selection, interview preparation uses those selected documents. Personal document folders are excluded from public releases.
 

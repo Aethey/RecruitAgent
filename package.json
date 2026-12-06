@@ -24,7 +24,7 @@
     "generate": "node scripts/generate-contracts.mjs && npm run i18n:generate",
     "generate:codex": "node scripts/generate-codex.mjs",
     "generate:all": "npm run generate:codex && npm run generate",
-    "generated:check": "node scripts/generate-codex.mjs --check && node scripts/generate-contracts.mjs --check",
+    "generated:check": "node scripts/generate-contracts.mjs --check",
     "check:server": "tsc --noEmit",
     "check:web": "tsc --noEmit -p tsconfig.web.json",
     "prebuild": "node scripts/generate-contracts.mjs --check && npm run i18n:check",
@@ -39,8 +39,7 @@
     "dompurify": "3.4.16",
     "marked": "18.0.14",
     "monaco-editor": "0.57.0",
-    "pdfjs-dist": "6.3.289",
-    "@openai/codex": "0.154.0"
+    "pdfjs-dist": "6.3.289"
   },
   "devDependencies": {
     "@types/node": "26.6.3",

@@ -10,7 +10,7 @@ import type { LibraryItem, librarySummary, libraryMetadata, libraryEdit } from '
 import type { Chat, ChatThread, ChatTurn, PageContext } from '../features/chat/service.ts';
 import type { Study, StudySelection, KnowledgePoint, Facet, Feedback, Reference, publicBatch, STUDY_CATEGORIES, STUDY_FACETS } from '../features/study/service.ts';
 import type { TrainingKind, CompressionResult, FollowupResult, DiagnosisResult, DebriefResult, Scenario, publicTraining, DIAGNOSIS_TOPICS, TRAINING_KINDS } from '../features/training/domain.ts';
-import type { AI, ModelOption } from '../shared/ai/types.ts';
+import type { AI, ModelCatalogStatus, ModelOption } from '../shared/ai/types.ts';
 import type { CodexVoice, VoiceTranscript } from '../integrations/codex/voice.ts';
 import type { VoiceInterviews, InterviewProgress } from '../features/interview/voice.ts';
 import type { VoiceSettings } from '../integrations/codex/options.ts';
@@ -136,6 +136,7 @@ export interface ApiEndpoints {
   'POST /api/analysis': Endpoint<EmptyInput, TaskStarted>;
   'GET /api/jobs/{id}': Read<JobInfo>;
   'POST /api/jobs/{id}/abort': Endpoint<EmptyInput, Ok>;
+  'GET /api/models': Read<{ models: readonly ModelOption[]; status: ModelCatalogStatus; model: string; visibleModels: string[] }>;
 }
 
 export type ModelQuestion = Omit<Question, 'id'>;

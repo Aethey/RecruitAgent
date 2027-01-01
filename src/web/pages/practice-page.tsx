@@ -1,0 +1,95 @@
+import { useState } from "preact/hooks";
+import { ANSWER_CATEGORIES, INTERVIEW_KINDS, type InterviewKind, type Practice } from "../../shared/model.ts";
+import { api } from "../api.ts";
+import { duration, formatDate, formatStamp } from "../dates.ts";
+import { Icon } from "../icons.tsx";
+import { isUpcoming } from "../pipeline.ts";
+import { go } from "../route.ts";
+import { mutate, useAction, useAppState, useNow } from "../store.ts";
+import { dailyQuestion } from "../today.ts";
+import { Choice, ErrorText, optionsOf, Section, SelectField, TextField } from "../ui.tsx";
+
+export function PracticePage({ query }: { query: URLSearchParams }) {
+  const state = useAppState();
+  const now = useNow();
+  const history = state.practices.filter((p) => p.turns.some((t) => t.answer)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return (
+    <div class="page">
+      <h1>練習</h1>
+      {query.get("interview") ? <><Mock preset={query.get("interview")!} /><Single /></> : <><Single /><Mock preset="" /></>}
+      {history.length > 0 && <History items={history} key={now.getDate()} />}
+    </div>
+  );
+}
+function Single() {
+  const state = useAppState();
+  const now = useNow();
+  const [custom, setCustom] = useState("");
+  const [source, setSource] = useState("answers");
+  const daily = dailyQuestion(state, now);
+  const preps = state.applications.flatMap((a) => a.interviews.filter((i) => i.prep && isUpcoming(i, now)).map((i) => ({ a, i })));
+  const prep = preps.find(({ i }) => i.id === source);
+  const start = (params: Record<string, string>) => `#/practice/start?${new URLSearchParams(params)}`;
+  return (
+    <Section title="1問だけ練習" note="話すたびに、結論の早さと長さを確かめられます。">
+      {daily && <div class="suggested">
+        <p class="suggested-question">{daily.answer.question}</p>
+        <p class="muted">目安{duration(daily.answer.targetSeconds)}・{daily.lastDay ? `前回 ${formatDate(daily.lastDay)}` : "まだ練習していません"}</p>
+        <a class="button primary" href={start({ answer: daily.answer.id })}><Icon name="practice" />この質問に答える</a>
+      </div>}
+      {(state.answers.length > 1 || preps.length > 0) && <details class="picker"><summary>別の質問を選ぶ</summary>
+        {preps.length > 0 && <SelectField label="質問の出どころ" value={source} onValue={setSource} options={[{ value: "answers", label: "回答帳" }, ...preps.map(({ a, i }) => ({ value: i.id, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}の想定質問` }))]} />}
+        <ul class="question-list">{prep
+          ? prep.i.prep!.questions.map((q, n) => <li key={n}><a href={start({ q: q.question, application: prep.a.id, interview: prep.i.id })}>{q.question}</a></li>)
+          : state.answers.filter((a) => a.category !== "reverse").map((a) => <li key={a.id}><a href={start({ answer: a.id })}>{a.question}<span class="muted">{ANSWER_CATEGORIES[a.category]}</span></a></li>)}</ul>
+      </details>}
+      <form class="with-button" onSubmit={(e) => { e.preventDefault(); if (custom.trim()) go(start({ q: custom.trim() })); }}>
+        <TextField label="質問を自分で書く" maxLength={400} placeholder="例：チームで意見が割れたとき、どうしましたか" value={custom} onValue={setCustom} />
+        <button type="submit" disabled={!custom.trim()}>練習する</button>
+      </form>
+    </Section>
+  );
+}
+function Mock({ preset }: { preset: string }) {
+  const state = useAppState();
+  const now = useNow();
+  const { busy, error, run } = useAction();
+  const upcoming = state.applications.filter((a) => a.stage !== "closed").flatMap((a) => a.interviews.filter((i) => isUpcoming(i, now)).map((i) => ({ a, i, value: `interview:${i.id}` }))).sort((x, y) => (x.i.at || "9").localeCompare(y.i.at || "9"));
+  const others = state.applications.filter((a) => a.stage !== "closed" && !upcoming.some((u) => u.a.id === a.id)).map((a) => ({ a, value: `application:${a.id}` }));
+  const [target, setTarget] = useState(upcoming.some((u) => u.i.id === preset) ? `interview:${preset}` : upcoming[0]?.value ?? "");
+  const [kind, setKind] = useState<InterviewKind>("first");
+  const [turns, setTurns] = useState("5");
+  const chosen = upcoming.find((u) => u.value === target);
+  const company = chosen?.a ?? others.find((o) => o.value === target)?.a;
+  const start = () => run(async () => {
+    const actual = chosen?.i.kind ?? kind;
+    const { id, state: next } = await mutate(() => api.createPractice({
+      mode: "mock", title: `${company ? `${company.company} ` : ""}${INTERVIEW_KINDS[actual]}`, plannedTurns: Number(turns),
+      applicationId: company?.id, interviewId: chosen?.i.id, interviewKind: actual,
+    }));
+    go(`#/practice/${encodeURIComponent(id ?? next.practices.at(-1)!.id)}`);
+  });
+  return (
+    <Section title="模擬面接" note="面接官が一問ずつ尋ね、答えに応じて掘り下げます。講評は最後にまとめて出ます。">
+      <SelectField label="相手" value={target} onValue={setTarget} options={[
+        ...upcoming.map(({ a, i, value }) => ({ value, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}${i.at ? ` ${formatDate(i.at)}` : ""}` })),
+        ...others.map(({ a, value }) => ({ value, label: a.company })), { value: "", label: "会社を決めずに練習する" }]} />
+      {!chosen && <SelectField label="面接の種類" value={kind} onValue={(next) => setKind(next as InterviewKind)} options={optionsOf(INTERVIEW_KINDS)} />}
+      <Choice legend="質問の数" value={turns} onValue={setTurns} options={[{ value: "3", label: "3問（約5分）" }, { value: "5", label: "5問（約10分）" }, { value: "8", label: "8問（約15分）" }]} />
+      <ErrorText text={error} />
+      <div class="actions"><button type="button" class={preset ? "primary" : ""} disabled={busy} onClick={() => void start()}><Icon name="practice" />{busy ? "準備しています" : "面接を始める"}</button></div>
+    </Section>
+  );
+}
+function History({ items }: { items: Practice[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <Section title="これまでの練習">
+      <ul class="history">{(all ? items : items.slice(0, 8)).map((p) => <li key={p.id}><a href={`#/practice/${encodeURIComponent(p.id)}`}>
+        <span class="muted">{formatStamp(p.updatedAt)}</span><span>{p.title}</span>
+        <span class="muted">{p.mode === "mock" ? p.report ? "模擬面接・講評あり" : "模擬面接・途中" : `${p.turns.length}回`}</span>
+      </a></li>)}</ul>
+      {items.length > 8 && !all && <button type="button" class="quiet" onClick={() => setAll(true)}>すべて表示</button>}
+    </Section>
+  );
+}

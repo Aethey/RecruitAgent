@@ -7,12 +7,12 @@ import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
 import { loadAi, mutate, notify, quick, useAction, useAppState, useStore, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
-import { Portrait } from "./portrait.tsx";
+import { ExperienceCards } from "./experience-cards.tsx";
 import { Advice, Choice, ErrorText, Mark, optionsOf, SaveBar, Section, SelectField, TextArea, TextField } from "../ui.tsx";
 
 export function MePage({ query }: { query: URLSearchParams }) {
   return <>
-    <Portrait card={query.get("card") ?? ""} />
+    <ExperienceCards card={query.get("card") ?? ""} />
     <div class="page">
       <ResumeSection /><ReviewSection /><ConditionsSection /><AiSection /><LanguageSection /><BackupSection />
     </div>

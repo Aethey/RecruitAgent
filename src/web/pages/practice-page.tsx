@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ANSWER_CATEGORIES, INTERVIEW_KINDS, type InterviewKind, type Practice } from "../../shared/model.ts";
 import { api } from "../api.ts";
 import { formatDate, formatStamp } from "../dates.ts";
-import { Face } from "../face.tsx";
+import { Companion, useNewForm } from "../companion.tsx";
 import { Icon } from "../icons.tsx";
 import { Progress, TodaySet } from "../learning.tsx";
 import { isUpcoming } from "../pipeline.ts";
@@ -13,13 +13,14 @@ import { Choice, ErrorText, optionsOf, Section, SelectField, TextField } from ".
 export function PracticePage({ query }: { query: URLSearchParams }) {
   const state = useAppState();
   const now = useNow();
+  const form = useNewForm();
   const preset = query.get("interview") ?? "";
   const history = state.practices.filter((p) => p.turns.some((t) => t.answer)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   useEffect(() => { if (query.get("to") === "progress") setTimeout(() => document.getElementById("progress")?.scrollIntoView(), 60); }, []);
   return (
     <div class="practice">
       <div class={preset ? "hero practice-hero mock-first" : "hero practice-hero"}>
-        <Face mood="rest" place={{ x: 0.55, y: 0.41, size: 0.44 }} />
+        <Companion form={form} />
         <div class="hero-text">
           <h1 class="display">{preset ? "模擬面接" : "練習"}</h1>
           {preset ? <Mock preset={preset} /> : <TodaySet primary />}

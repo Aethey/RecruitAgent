@@ -1,15 +1,15 @@
 /* RecruitAgent: one dark room, drawn with lines. Orange is the user's own voice: the next step, a recording, what is open now. */
 :root {
   color-scheme: dark;
-  --ground: #2a0912;
-  --raised: #3a1420;
+  --ground: #42202c;
+  --raised: #55303b;
   --ink: #ffeae0;
-  --ink-2: #dfb5aa;
-  --line: #5e2c38;
-  --edge: #a8606a;
-  --orange: #ff7a45;
-  --orange-ink: #ff9568;
-  --orange-soft: #4d1b1c;
+  --ink-2: #ecc6ba;
+  --line: #7a4854;
+  --edge: #c68289;
+  --orange: #ff8350;
+  --orange-ink: #ffa57e;
+  --orange-soft: #6b3430;
   --peach: #ffb598;
   --alert: #ffa3a3;
   --on-orange: #2a0912;
@@ -64,7 +64,7 @@ button:hover:not(:disabled), .button:hover { border-color: var(--ink); }
 button:focus-visible, .button:focus-visible { border-radius: 99px; }
 button:disabled { opacity: .62; cursor: default; border-style: dashed; }
 .primary, .primary:hover:not(:disabled) { background: var(--orange); border-color: var(--orange); color: var(--on-orange); font-weight: 700; }
-.primary:hover:not(:disabled) { background: #ff9163; border-color: #ff9163; }
+.primary:hover:not(:disabled) { background: #ff9a6e; border-color: #ff9a6e; }
 .primary:disabled { background: transparent; border-color: var(--edge); color: var(--ink-2); opacity: 1; }
 .big { min-height: 4rem; padding-inline: 2.25rem; font-size: 1.125rem; }
 .quiet { border-color: transparent; padding-inline: .25rem; border-radius: 4px; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: .4em; text-decoration-thickness: 1px; }
@@ -165,7 +165,7 @@ details > summary { cursor: pointer; }
 .task::before { content: ""; position: absolute; inset: .5rem 0 auto; height: 1px; background: var(--line); }
 .task .time { font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .task .note { grid-column: 1 / -1; }
-.task-line { position: absolute; top: 0; left: 0; width: 30%; height: 1rem; background: no-repeat center / 100% 100% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8h30Q42 2 54 8T78 8Q90 -2 102 8T126 8Q138 -6 150 8T174 8Q186 -2 198 8T222 8Q234 3 246 8H300' fill='none' stroke='%23ff7a45' stroke-width='2.500' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"); animation: travel 3.2s ease-in-out infinite alternate; }
+.task-line { position: absolute; top: 0; left: 0; width: 30%; height: 1rem; background: no-repeat center / 100% 100% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 16' preserveAspectRatio='none'%3E%3Cpath d='M0 8h30Q42 2 54 8T78 8Q90 -2 102 8T126 8Q138 -6 150 8T174 8Q186 -2 198 8T222 8Q234 3 246 8H300' fill='none' stroke='%23ff8350' stroke-width='2.500' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"); animation: travel 3.2s ease-in-out infinite alternate; }
 @keyframes travel { to { transform: translateX(233%); } }
 .task.failed { grid-template-columns: 1fr auto; padding-block: 1rem; }
 .task.failed::before { inset: 0 0 auto; background: var(--alert); height: 2px; }
@@ -182,10 +182,9 @@ details > summary { cursor: pointer; }
 .strand.ticks::before { content: ""; position: absolute; inset: 50% 0 auto; height: 1.75px; margin-top: -.9px; background: var(--ink); }
 .strand.ticks i { width: 1.75px; height: .85rem; background: var(--ink); flex: none; }
 
-/* The face beside the text: 今日 and 練習 */
+/* The cat beside the text: 今日 and 練習 */
 .hero { position: relative; margin-top: -5.5rem; padding: 6.25rem var(--side) 3.5rem; min-height: min(100dvh, 62rem); overflow: hidden; }
-.hero > .face { position: absolute; top: 0; right: 0; width: 57%; height: min(100%, 62rem);
-  mask-image: linear-gradient(90deg, transparent, #000 27%), linear-gradient(0deg, transparent, #000 14%), radial-gradient(30rem 9rem at 100% 0, transparent 45%, #000); mask-composite: intersect; }
+.hero > .companion { position: absolute; top: 0; right: 0; width: 57%; height: min(100%, 100dvh, 62rem); }
 .hero-text { position: relative; width: 45%; max-width: 41rem; }
 .date { font-size: 1rem; font-weight: 400; }
 .focus { display: grid; justify-items: start; }
@@ -400,12 +399,12 @@ details > summary { cursor: pointer; }
 .cues[open] > summary { margin-bottom: .5rem; }
 
 .stage { position: relative; max-width: none; min-height: 100dvh; padding-bottom: 2rem; align-content: stretch; gap: 0 2rem; overflow: clip;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr); grid-template-rows: auto minmax(24rem, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto minmax(24rem, 1fr) auto auto;
   grid-template-areas: "bar bar bar" "question . panel" "line line line" "foot foot foot"; }
-.stage > .face { position: absolute; top: 0; left: 50%; width: 44%; height: calc(100% - 13.5rem); max-height: 52rem; transform: translateX(-50%);
-  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent), linear-gradient(0deg, transparent, #000 20%); mask-composite: intersect; }
+/* The cat stands on the time line. Text ends above its ripples, which are the only part wider than the middle column. */
+.stage > .companion { position: absolute; grid-area: 1 / 1 / 3 / -1; inset: auto 0 0; width: 100%; height: 100%; max-height: 52rem; }
 .stage .session-bar { grid-area: bar; }
-.stage-question, .recorder-panel { position: relative; align-self: center; display: grid; gap: 1rem; padding-block: 1.5rem; }
+.stage-question, .recorder-panel { position: relative; align-self: center; display: grid; gap: 1rem; padding-block: 1.5rem 7rem; }
 .stage-question { grid-area: question; } .recorder-panel { grid-area: panel; }
 .recorder { display: contents; }
 .state { color: var(--orange-ink); font-weight: 700; }
@@ -544,14 +543,13 @@ details > summary { cursor: pointer; }
 .missing-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
 
 /* マイ情報 */
-.portrait { position: relative; display: grid; grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); gap: 0 var(--side); min-height: calc(100dvh - 5.5rem); padding-right: var(--side); align-items: start; }
+.confirming { position: relative; display: grid; grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); gap: 0 var(--side); min-height: calc(100dvh - 5.5rem); padding-right: var(--side); align-items: start; }
 .figure { position: sticky; top: 0; height: min(calc(100dvh - 6rem), 52rem); min-height: 36rem; }
-.figure .face { position: absolute; inset: 0; width: 100%; height: 100%; mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.figure .companion { position: absolute; inset: 0; width: 100%; height: 100%; }
 .bands { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .bands li { flex: 1; min-height: 0; display: flex; }
 .bands button { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: flex-start; gap: 1rem; border: 0; border-radius: 0; padding: .35rem 1rem 0 63%; text-align: left; line-height: 1.5; }
 .bands button:focus-visible { outline-offset: -3px; border-radius: 0; }
-.bands span, .bands small { background: var(--ground); box-shadow: 0 0 0 .2rem var(--ground); }
 .bands span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .bands small { font-size: .8125rem; color: var(--ink-2); white-space: nowrap; flex: none; margin-top: .1rem; }
 .roomy .bands button { flex-direction: column; gap: 0; } .roomy .bands span { -webkit-line-clamp: 2; }
@@ -587,13 +585,13 @@ details > summary { cursor: pointer; }
 .login-code { display: inline-block; font-family: ui-monospace, "SF Mono", monospace; font-size: 1.5rem; letter-spacing: .08em; margin-inline: .75rem; }
 
 /* Dialog */
-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); padding: 0 2.25rem 2.25rem; border: 0; border-top: 3px solid var(--orange); background: #310d18; color: var(--ink); overflow-y: auto; }
-dialog::backdrop { background: rgb(18 3 7 / .72); }
-dialog > header { position: sticky; top: 0; z-index: 2; background: #310d18; display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem .85rem; margin-right: -.75rem; }
+dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); padding: 0 2.25rem 2.25rem; border: 0; border-top: 3px solid var(--orange); background: #4c2633; color: var(--ink); overflow-y: auto; }
+dialog::backdrop { background: rgb(26 8 14 / .74); }
+dialog > header { position: sticky; top: 0; z-index: 2; background: #4c2633; display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem .85rem; margin-right: -.75rem; }
 dialog > header h2 { font-size: 1.625rem; font-weight: 300; }
 dialog form { display: grid; gap: 1.25rem; }
 dialog form > button { justify-self: start; }
-dialog :is(input, select, textarea) { background-color: #441925; }
+dialog :is(input, select, textarea) { background-color: #5d3541; }
 .dialog-actions { padding-top: .75rem; }
 .group { display: grid; gap: 1.1rem; border-left: 2px solid var(--edge); padding: .25rem 0 .25rem 1.25rem; }
 .group legend { float: left; } .group legend + * { clear: both; }
@@ -605,10 +603,9 @@ dialog :is(input, select, textarea) { background-color: #441925; }
   .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10rem; }
   .row-name { grid-column: 1 / 3; } .row .stage-select { grid-column: 3; grid-row: 1; }
   .today-columns { gap: 3rem; }
-  .hero-text { width: 50%; } .hero > .face { width: 54%; }
+  .hero-text { width: 50%; } .hero > .companion { width: 54%; }
   .side { gap: 0 1.5rem; } .side nav { gap: 1.5rem; }
   .stage { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr); gap: 0 1.5rem; }
-  .stage > .face { width: 37%; }
   .session-bar .progress { max-width: 9.5rem; font-size: .875rem; }
   .bands button { padding-left: 62%; padding-right: .5rem; }
   .then-now { gap: 2.5rem; } .progress-facts { gap: 2.5rem; }
@@ -630,7 +627,7 @@ dialog :is(input, select, textarea) { background-color: #441925; }
   .page { padding-block: .5rem 3rem; }
   .today-more { padding-bottom: 3rem; }
   .hero { margin-top: 0; padding-block: 0 2rem; min-height: 0; }
-  .hero > .face { position: relative; width: calc(100% + 2 * var(--side)); height: 8rem; margin-inline: calc(-1 * var(--side)); mask-image: linear-gradient(0deg, transparent, #000 35%); }
+  .hero > .companion { position: relative; width: calc(100% + 2 * var(--side)); height: 8rem; margin-inline: calc(-1 * var(--side)); }
   .hero-text { width: auto; max-width: none; margin-top: .25rem; }
   .companies .strand { width: 100%; mask-image: none; }
   .flow { display: none; }
@@ -638,12 +635,12 @@ dialog :is(input, select, textarea) { background-color: #441925; }
   .master-detail.has-detail .master, .detail-hint { display: none; }
   .only-narrow { display: inline-flex; margin-bottom: .75rem; }
   .section { grid-template-columns: minmax(0, 1fr); padding-block: 2.25rem; }
-  .portrait { grid-template-columns: minmax(0, 1fr); padding-inline: var(--side); min-height: 0; }
-  .figure { position: relative; height: 13rem; min-height: 0; margin-inline: calc(-1 * var(--side)); } .bands { display: none; }
+  .confirming { grid-template-columns: minmax(0, 1fr); padding-inline: var(--side); min-height: 0; }
+  .figure { position: relative; height: 14rem; min-height: 0; margin-inline: calc(-1 * var(--side)); } .bands { display: none; }
   .card { padding-top: 1rem; } .card-nav.narrow { display: flex; } .card-empty { padding-top: 0; }
   .stage { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding-block: 0; }
   .session-bar .progress { max-width: none; font-size: .9375rem; } .stage-question, .recorder-panel { align-self: stretch; }
-  .stage > .face { position: relative; left: auto; transform: none; width: calc(100% + 2 * var(--side)); height: 8.5rem; margin-inline: calc(-1 * var(--side)); mask-image: linear-gradient(0deg, transparent, #000 35%); }
+  .stage > .companion { position: relative; inset: auto; flex: none; width: calc(100% + 2 * var(--side)); height: 8.5rem; margin-inline: calc(-1 * var(--side)); }
   .stage .session-bar { flex-wrap: wrap; }
   .stage-question, .recorder-panel { padding-block: .75rem; }
   .voice { margin-right: calc(-1 * var(--side)); } .voice canvas { height: 4rem; }

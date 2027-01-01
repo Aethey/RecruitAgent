@@ -1,22 +1,23 @@
-// マイ情報: the portrait has one band for every experience card. Confirming a card makes its band clear.
+// マイ情報: the tail of the cat has one stripe for every experience card. Confirming a card lights its stripe.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Experience } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { Face } from "../face.tsx";
+import { STEADY } from "../cat.ts";
+import { Companion } from "../companion.tsx";
 import { Icon } from "../icons.tsx";
 import { mutate, notify, useAction, useAppState, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
 import { ErrorText, SelectField } from "../ui.tsx";
 import { Missing, PARTS } from "./experience-editor.tsx";
 
-/** More bands than this cannot carry a readable name each. */
+/** More stripes than this cannot carry a readable name each. */
 const NAMED = 22;
 const word = (e: Experience) => e.confirmed ? "確認済み" : e.missing.length ? `要確認 ${e.missing.length}` : "未確認";
 
-export function Portrait({ card }: { card: string }) {
+export function ExperienceCards({ card }: { card: string }) {
   const { profile, experiences } = useAppState();
   const importing = useTask("importResume", {});
-  // The first card is the lowest band, so the figure fills from the shoulders up.
+  // The first card is the lowest stripe, so the tail fills from its root up.
   const cards = [...experiences].reverse();
   const open = (after = "") => { const from = experiences.findIndex((e) => e.id === after); return [...experiences.slice(from + 1), ...experiences.slice(0, from + 1)].find((e) => !e.confirmed)?.id ?? ""; };
   const [chosen, setChosen] = useState(() => card || open());
@@ -30,13 +31,13 @@ export function Portrait({ card }: { card: string }) {
   const select = (id: string) => { clearTimeout(timer.current); moved.current = false; setChosen(id); };
   const step = (by: number) => { const at = experiences.findIndex((e) => e.id === current!.id); select(experiences[(at + by + experiences.length) % experiences.length]!.id); };
   const confirmed = (id: string) => {
-    // Time to see the band come in before the next card opens.
+    // Time to see the stripe light up before the next card opens.
     timer.current = window.setTimeout(() => { const next = open(id); if (next && next !== id) { moved.current = true; setChosen(next); } }, 1_100);
   };
   return (
-    <section class="portrait" aria-label="経験カードの確認">
+    <section class="confirming" aria-label="経験カードの確認">
       <div class={cards.length && cards.length <= NAMED ? cards.length <= 9 ? "figure roomy" : "figure" : "figure unnamed"}>
-        <Face bands={cards.map((e) => e.confirmed)} current={cards.findIndex((e) => e.id === current?.id)} place={{ x: 0.33, y: 0.38, size: 0.46 }} />
+        <Companion form={STEADY} bands={cards.map((e) => e.confirmed)} current={cards.findIndex((e) => e.id === current?.id)} named={cards.length <= NAMED} />
         {cards.length > 0 && cards.length <= NAMED && <ol class="bands">{cards.map((e) => <li key={e.id} class={e.confirmed ? "sure" : ""}>
           <button type="button" aria-pressed={e.id === current?.id} onClick={() => select(e.id)}><span>{e.title || "無題"}</span><small>{word(e)}</small></button>
         </li>)}</ol>}
@@ -50,8 +51,8 @@ export function Portrait({ card }: { card: string }) {
           </div>
           <Card key={current.id} experience={current} heading={title} onConfirmed={() => confirmed(current.id)} last={done === experiences.length} />
         </> : <div class="card-empty">
-          <h2 class="display">まだ線だけの<span class="nowrap">ポートレート</span></h2>
-          <p>経験カードを確かめるごとに、輪郭がはっきりしていきます。</p>
+          <h2 class="display">しっぽは、<span class="nowrap">これから伸びます</span></h2>
+          <p>経験カードを一枚確かめるごとに、しっぽの縞が一本明るくなります。</p>
           <TaskStatus entry={importing} />
           {!importing && (profile.resumeText
             ? <><p>職務経歴書から、面接で使う経験カードを作れます。</p><AiButton name="importResume" input={{}} primary>経験カードを作る</AiButton></>

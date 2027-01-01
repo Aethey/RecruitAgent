@@ -33,6 +33,6 @@ export function Strand({ signal: { shape, days } }: { signal: Signal }) {
     </svg>
   );
 }
-/** The line that runs from the main button towards the face. */
+/** The line that runs from the main button towards the cat. */
 const FLOW = curve((x) => Math.sin((x - 90) / 62) * 9 * Math.min(1, Math.max(0, (x - 90) / 260)));
 export const Flow = () => <svg class="flow" viewBox="0 0 600 24" preserveAspectRatio="none" aria-hidden="true"><path d={FLOW} /></svg>;

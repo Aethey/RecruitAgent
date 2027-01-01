@@ -23,7 +23,7 @@ export function VoiceLine({ seconds, target, samples, count }: { seconds: number
     context.fillRect(end, middle - 0.75, width - end, 1.5);
     if (!seconds) return;
     const over = target / scale * width;
-    context.strokeStyle = "#ff7a45"; context.lineWidth = 3; context.lineJoin = "round";
+    context.strokeStyle = "#ff8350"; context.lineWidth = 3; context.lineJoin = "round";
     if (samples.length < 2) { context.beginPath(); context.moveTo(0, middle); context.lineTo(end, middle); context.stroke(); }
     else {
       // Loudness at each place on the line, slightly smoothed so that single samples do not spike.
@@ -49,7 +49,7 @@ export function VoiceLine({ seconds, target, samples, count }: { seconds: number
       context.globalAlpha = 1;
     }
     if (seconds > target) { context.fillStyle = "#ffeae0"; context.fillRect(over - 1, 0, 2, height); }
-    context.fillStyle = "#ff7a45";
+    context.fillStyle = "#ff8350";
     context.beginPath(); context.arc(Math.min(end, width - 8), middle, 8, 0, Math.PI * 2); context.fill();
   };
   useEffect(draw, [seconds, target, count]);

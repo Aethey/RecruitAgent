@@ -1,11 +1,12 @@
 // The practice room: little chrome, one question, one answer at a time.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { INTERVIEW_KINDS, type Practice } from "../../shared/model.ts";
 import { api } from "../api.ts";
 import { memoryOf } from "../../shared/learning.ts";
 import { daysFrom, duration, formatDate, localDay } from "../dates.ts";
 import { readLocal, writeLocal } from "../drafts.ts";
-import { Face, type Mood } from "../face.tsx";
+import { formOf, seedOf, type Mood } from "../cat.ts";
+import { Companion } from "../companion.tsx";
 import { Attempts, FeedbackView } from "../feedback.tsx";
 import { Icon } from "../icons.tsx";
 import { MemoryMark, SetLine, usePlan, why, practiceHref as answerHref } from "../learning.tsx";
@@ -30,11 +31,12 @@ function Bar({ practice: p, center, children }: { practice: Practice; center?: p
 function useMood(recording: boolean, thinking: boolean): Mood {
   const [speaking, setSpeaking] = useState(false);
   useEffect(() => onReading(setSpeaking), []);
-  return recording ? "listen" : thinking ? "think" : speaking ? "ask" : "front";
+  return recording ? "listen" : thinking ? "think" : speaking ? "ask" : "rest";
 }
-/** The stage: the question on the left, the interviewer between, the answer on the right. */
-function Stage({ mood, children }: { mood: Mood; children: preact.ComponentChildren }) {
-  return <div class="session stage"><Face mood={mood} place={{ x: 0.5, y: 0.43, size: 0.5 }} />{children}</div>;
+/** The stage: the question on the left, the interviewer between, the answer on the right. The practice decides which cat it is, so a reload brings the same one back. A single question is practised for weeks, so there the day counts too. */
+function Stage({ practice, mood, children }: { practice: Practice; mood: Mood; children: preact.ComponentChildren }) {
+  const form = useMemo(() => formOf(seedOf(practice.mode === "single" ? practice.id + localDay(new Date()) : practice.id)), [practice.id]);
+  return <div class="session stage"><Companion stage form={form} mood={mood} />{children}</div>;
 }
 /** Reads the question once when it first appears, if the user wants that. */
 function Question({ text, quiet, heading = true }: { text: string; quiet?: boolean; heading?: boolean }) {
@@ -91,7 +93,7 @@ function SingleSession({ practice: p }: { practice: Practice }) {
   const notes = answer && (answer.points.length > 0 || answer.script);
 
   if (answering || thinking) return (
-    <Stage mood={mood}>
+    <Stage practice={p} mood={mood}>
       {bar}
       <div class="stage-question">
         <Question text={question} quiet={p.turns.length > 0} />
@@ -183,7 +185,7 @@ function MockSession({ practice: p }: { practice: Practice }) {
   };
   if (p.report) return <MockResult practice={p} />;
   return (
-    <Stage mood={mood}>
+    <Stage practice={p} mood={mood}>
       <Bar practice={p} center={<p class="progress"><span>{p.title}</span>{started && <span>質問 {number} / {p.plannedTurns}</span>}</p>}>{started && answered > 0 && !reporting && !recording && <ConfirmButton harmless label="ここで終える" question="ここまでの回答で講評を出します。" confirm="終える" onConfirm={() => startTask("mockReport", input)} />}</Bar>
       {!started || p.turns.length === 0 && !next
         ? <>

@@ -3,6 +3,13 @@ import { readLocal, writeLocal } from "./drafts.ts";
 
 const LANG = "ja-JP";
 
+// ───────────── The microphone's level ─────────────
+
+const levelListeners = new Set<(level: number) => void>();
+const announceLevel = (level: number) => { for (const listener of levelListeners) listener(level); };
+/** Loudness from 0 to 1 while an answer is recorded, and 0 when the microphone is released. */
+export function onLevel(listener: (level: number) => void) { levelListeners.add(listener); return () => { levelListeners.delete(listener); }; }
+
 // ───────────── Reading aloud ─────────────
 
 const synth = typeof speechSynthesis === "undefined" ? null : speechSynthesis;
@@ -144,7 +151,9 @@ export class AnswerRecorder {
       this.#audio = audio;
       this.#meter = window.setInterval(() => {
         analyser.getFloatTimeDomainData(samples);
-        this.handlers.onLevel(Math.min(1, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length) * 6));
+        const level = Math.min(1, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length) * 6);
+        this.handlers.onLevel(level);
+        announceLevel(level);
       }, 80);
     } catch { /* the meter is optional */ }
   }
@@ -210,6 +219,7 @@ export class AnswerRecorder {
     this.#active = false;
     clearTimeout(this.#openingTimer);
     clearInterval(this.#meter);
+    if (this.#audio) announceLevel(0);
     this.#recognition?.abort();
     if (this.#recorder?.state === "recording") this.#recorder.stop();
     this.#stream?.getTracks().forEach((track) => track.stop());

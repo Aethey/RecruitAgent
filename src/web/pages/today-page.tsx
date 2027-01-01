@@ -3,7 +3,7 @@ import { INTERVIEW_KINDS, type Application } from "../../shared/model.ts";
 import { progressOf } from "../../shared/learning.ts";
 import { CaptureBox } from "../capture.tsx";
 import { clock, daysFrom, duration, formatDate, hasTime, relativeDay, toDate, weekday } from "../dates.ts";
-import { Face } from "../face.tsx";
+import { Companion, useNewForm } from "../companion.tsx";
 import { Icon } from "../icons.tsx";
 import { practiceHref, SetLine, TodaySet, usePlan, why } from "../learning.tsx";
 import { ACTIVE_STAGES, bySoonest } from "../pipeline.ts";
@@ -17,6 +17,7 @@ export function TodayPage() {
   const state = useAppState();
   const { ai } = useStore();
   const now = useNow();
+  const form = useNewForm();
   const [all, setAll] = useState(false);
   const steps = setupSteps(state, ai?.connected ?? true);
   const plan = usePlan();
@@ -30,11 +31,11 @@ export function TodayPage() {
   const top = items[0] && (items[0].rank >= 44 || !plan.items.length) ? items[0] : null;
   const rest = top ? items.slice(1) : items;
   const heading = `${now.getMonth() + 1}月${now.getDate()}日（${weekday(now)}）`;
-  const face = <Face place={{ x: 0.55, y: 0.41, size: 0.44 }} />;
+  const cat = <Companion form={form} />;
 
   if (starting) return (
     <div class="today">
-      <div class="hero first">{face}
+      <div class="hero first">{cat}
         <div class="hero-text"><h1 class="date">{heading}</h1><Setup steps={steps} /></div>
       </div>
     </div>
@@ -43,7 +44,7 @@ export function TodayPage() {
   const changed = progressOf(state, now).comparisons.length > 0;
   return (
     <div class="today">
-      <div class="hero">{face}
+      <div class="hero">{cat}
         <div class="hero-text">
           <h1 class="date">{heading}</h1>
           {top ? <Focus item={top} /> : plan.items[0] ? <FocusQuestion plan={plan} /> : <section class="focus"><h2 class="huge">急ぎの用事はありません</h2></section>}

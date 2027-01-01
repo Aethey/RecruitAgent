@@ -20,10 +20,12 @@ export function useDraft<T extends object>(key: string, saved: T) {
     writeLocal(storageKey, Object.keys(next).length ? next : undefined);
     render((n) => n + 1);
   };
-  const changed = Object.fromEntries(Object.entries(changes.current).filter(([name, value]) => !same(value, saved[name as keyof T]))) as Partial<T>;
+  const diff = () => Object.fromEntries(Object.entries(changes.current).filter(([name, value]) => !same(value, saved[name as keyof T]))) as Partial<T>;
+  const changed = diff();
   return {
     value: { ...saved, ...changed } as T,
-    changed,
+    /** Read when used: a shortcut can arrive before the last keystroke is drawn. */
+    get changed() { return diff(); },
     dirty: Object.keys(changed).length > 0,
     patch: (patch: Partial<T>) => update({ ...changes.current, ...patch }),
     discard: () => update({}),

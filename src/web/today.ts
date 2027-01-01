@@ -1,5 +1,5 @@
 // What to do next, decided from the data alone. Pure: (state, now) in, plain values out.
-import { INTERVIEW_KINDS, type Answer, type Application, type Interview, type State } from "../shared/model.ts";
+import { INTERVIEW_KINDS, type Application, type Interview, type State } from "../shared/model.ts";
 import { addDays, daysFrom, formatDate, localDay, relativeDay, toDate } from "./dates.ts";
 import { isPast, isPractised, isUpcoming, needsDebrief, nextInterview } from "./pipeline.ts";
 
@@ -102,28 +102,6 @@ export function todayItems(state: State, now: Date): TodayItem[] {
     }
   }
   return items.sort((x, y) => y.rank - x.rank || x.id.localeCompare(y.id));
-}
-
-const CATEGORY_ORDER: Answer["category"][] = ["basic", "career", "experience", "technical", "other"];
-export type DailyQuestion = { answer: Answer; lastDay: string; doneToday: boolean };
-
-/** One question a day: never practised first, then the longest ago; drafts and standard questions win ties. */
-export function dailyQuestion(state: State, now: Date): DailyQuestion | null {
-  const last = new Map<string, string>();
-  for (const practice of state.practices) {
-    if (!practice.answerId || !practice.turns.some((turn) => turn.answer)) continue;
-    const day = localDay(new Date(practice.updatedAt));
-    if (day > (last.get(practice.answerId) ?? "")) last.set(practice.answerId, day);
-  }
-  const today = localDay(now);
-  const doneToday = [...last.values()].includes(today);
-  const order = (answer: Answer) => [
-    last.get(answer.id) ?? "", answer.status === "draft" ? "0" : "1", String(CATEGORY_ORDER.indexOf(answer.category)),
-  ].join("|");
-  const answer = state.answers
-    .filter((a) => a.category !== "reverse" && last.get(a.id) !== today)
-    .sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))[0];
-  return answer ? { answer, lastDay: last.get(answer.id) ?? "", doneToday } : null;
 }
 
 export type HorizonDay = { date: Date; day: string; interviews: number; dues: number };

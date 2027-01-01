@@ -1,23 +1,38 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { ANSWER_CATEGORIES, INTERVIEW_KINDS, type InterviewKind, type Practice } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { duration, formatDate, formatStamp } from "../dates.ts";
+import { formatDate, formatStamp } from "../dates.ts";
+import { Face } from "../face.tsx";
 import { Icon } from "../icons.tsx";
+import { Progress, TodaySet } from "../learning.tsx";
 import { isUpcoming } from "../pipeline.ts";
 import { go } from "../route.ts";
 import { mutate, useAction, useAppState, useNow } from "../store.ts";
-import { dailyQuestion } from "../today.ts";
 import { Choice, ErrorText, optionsOf, Section, SelectField, TextField } from "../ui.tsx";
 
 export function PracticePage({ query }: { query: URLSearchParams }) {
   const state = useAppState();
   const now = useNow();
+  const preset = query.get("interview") ?? "";
   const history = state.practices.filter((p) => p.turns.some((t) => t.answer)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  useEffect(() => { if (query.get("to") === "progress") setTimeout(() => document.getElementById("progress")?.scrollIntoView(), 60); }, []);
   return (
-    <div class="page">
-      <h1>練習</h1>
-      {query.get("interview") ? <><Mock preset={query.get("interview")!} /><Single /></> : <><Single /><Mock preset="" /></>}
-      {history.length > 0 && <History items={history} key={now.getDate()} />}
+    <div class="practice">
+      <div class={preset ? "hero practice-hero mock-first" : "hero practice-hero"}>
+        <Face mood="rest" place={{ x: 0.55, y: 0.41, size: 0.44 }} />
+        <div class="hero-text">
+          <h1 class="display">{preset ? "模擬面接" : "練習"}</h1>
+          {preset ? <Mock preset={preset} /> : <TodaySet primary />}
+          <p class="method-link"><a class="text-link" href="#/practice/method">この練習のしくみ</a></p>
+        </div>
+      </div>
+      <div class="page">
+        {preset && <Section title="今日の練習"><TodaySet /></Section>}
+        {!preset && <Section title="模擬面接" note="面接官が一問ずつ尋ね、答えに応じて掘り下げます。講評は最後にまとめて出ます。"><Mock preset="" /></Section>}
+        <Progress />
+        <Single />
+        {history.length > 0 && <History items={history} key={now.getDate()} />}
+      </div>
     </div>
   );
 }
@@ -26,18 +41,12 @@ function Single() {
   const now = useNow();
   const [custom, setCustom] = useState("");
   const [source, setSource] = useState("answers");
-  const daily = dailyQuestion(state, now);
   const preps = state.applications.flatMap((a) => a.interviews.filter((i) => i.prep && isUpcoming(i, now)).map((i) => ({ a, i })));
   const prep = preps.find(({ i }) => i.id === source);
   const start = (params: Record<string, string>) => `#/practice/start?${new URLSearchParams(params)}`;
   return (
-    <Section title="1問だけ練習" note="話すたびに、結論の早さと長さを確かめられます。">
-      {daily && <div class="suggested">
-        <p class="suggested-question">{daily.answer.question}</p>
-        <p class="muted">目安{duration(daily.answer.targetSeconds)}・{daily.lastDay ? `前回 ${formatDate(daily.lastDay)}` : "まだ練習していません"}</p>
-        <a class="button primary" href={start({ answer: daily.answer.id })}><Icon name="practice" />この質問に答える</a>
-      </div>}
-      {(state.answers.length > 1 || preps.length > 0) && <details class="picker"><summary>別の質問を選ぶ</summary>
+    <Section title="自分で選んで練習">
+      {(state.answers.length > 0 || preps.length > 0) && <details class="picker"><summary>質問を選ぶ</summary>
         {preps.length > 0 && <SelectField label="質問の出どころ" value={source} onValue={setSource} options={[{ value: "answers", label: "回答帳" }, ...preps.map(({ a, i }) => ({ value: i.id, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}の想定質問` }))]} />}
         <ul class="question-list">{prep
           ? prep.i.prep!.questions.map((q, n) => <li key={n}><a href={start({ q: q.question, application: prep.a.id, interview: prep.i.id })}>{q.question}</a></li>)
@@ -70,15 +79,15 @@ function Mock({ preset }: { preset: string }) {
     go(`#/practice/${encodeURIComponent(id ?? next.practices.at(-1)!.id)}`);
   });
   return (
-    <Section title="模擬面接" note="面接官が一問ずつ尋ね、答えに応じて掘り下げます。講評は最後にまとめて出ます。">
+    <div class="mock-form">
       <SelectField label="相手" value={target} onValue={setTarget} options={[
         ...upcoming.map(({ a, i, value }) => ({ value, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}${i.at ? ` ${formatDate(i.at)}` : ""}` })),
         ...others.map(({ a, value }) => ({ value, label: a.company })), { value: "", label: "会社を決めずに練習する" }]} />
       {!chosen && <SelectField label="面接の種類" value={kind} onValue={(next) => setKind(next as InterviewKind)} options={optionsOf(INTERVIEW_KINDS)} />}
       <Choice legend="質問の数" value={turns} onValue={setTurns} options={[{ value: "3", label: "3問（約5分）" }, { value: "5", label: "5問（約10分）" }, { value: "8", label: "8問（約15分）" }]} />
       <ErrorText text={error} />
-      <div class="actions"><button type="button" class={preset ? "primary" : ""} disabled={busy} onClick={() => void start()}><Icon name="practice" />{busy ? "準備しています" : "面接を始める"}</button></div>
-    </Section>
+      <div class="actions"><button type="button" class={preset ? "primary big" : "big"} disabled={busy} onClick={() => void start()}><Icon name="practice" />{busy ? "準備しています" : "面接を始める"}</button></div>
+    </div>
   );
 }
 function History({ items }: { items: Practice[] }) {

@@ -1,24 +1,29 @@
 // Feedback on one answer. Corrections are set in vermilion, like a teacher's red pencil.
+import type { ComponentChildren } from "preact";
 import { RATINGS, type Feedback, type Turn } from "../shared/model.ts";
 import { clock } from "./dates.ts";
 import { Icon } from "./icons.tsx";
 import { Ruler, scaleFor } from "./ruler.tsx";
-import { Advice, Mark, Prose } from "./ui.tsx";
+import { Advice, Mark } from "./ui.tsx";
 
 const SCORES = { conclusion: "結論が先か", specificity: "具体性", length: "長さ", japanese: "日本語" } as const;
 const RATING_MARK = { good: { icon: "strong", tone: "good" }, fair: { icon: "partial", tone: "warn" }, poor: { icon: "gap", tone: "bad" } } as const;
 
-export function FeedbackView({ feedback: f }: { feedback: Feedback }) {
+export function FeedbackView({ feedback: f, children }: { feedback: Feedback; /** What to do now, right after the one thing to change. */ children?: ComponentChildren }) {
   return (
     <div class="feedback">
       <p class="feedback-headline"><span class="inline-label">次に直すこと</span><Advice text={f.headline} /></p>
+      {children}
+      <h3 class="scores-title">AIの評価</h3>
       <dl class="scores">{(Object.keys(SCORES) as (keyof typeof SCORES)[]).map((name) => {
         const mark = RATING_MARK[f.scores[name]];
         return <div key={name}><dt>{SCORES[name]}</dt><dd><Mark name={mark.icon} tone={mark.tone} label={RATINGS[f.scores[name]]} /></dd></div>;
       })}</dl>
+      {f.good.length > 0 && <div class="sheet-part"><h3>よかった点</h3><ul class="bullets">{f.good.map((t, i) => <li key={i}><Advice text={t} /></li>)}</ul></div>}
+      {(f.improve.length > 0 || f.phrases.length > 0) && <details class="more"><summary>ほかに気づいたことを見る</summary>
       {f.improve.length > 0 && <div class="sheet-part"><h3>直したい点</h3><ul class="bullets">{f.improve.map((t, i) => <li key={i}><Advice text={t} /></li>)}</ul></div>}
       {f.phrases.length > 0 && <div class="sheet-part"><h3>言い換え</h3><ul class="phrases" lang="ja">{f.phrases.map((p, i) => <li key={i}><del>{p.before}</del><ins>{p.after}</ins></li>)}</ul></div>}
-      {f.good.length > 0 && <div class="sheet-part"><h3>よかった点</h3><ul class="bullets">{f.good.map((t, i) => <li key={i}><Advice text={t} /></li>)}</ul></div>}
+      </details>}
     </div>
   );
 }
@@ -41,4 +46,3 @@ export function Attempts({ turns, target, selected, onSelect }: { turns: Turn[];
     </div>
   );
 }
-export function Improved({ text }: { text: string }) { return <Prose text={text} lang="ja" />; }

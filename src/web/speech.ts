@@ -16,6 +16,10 @@ function bestVoice(): SpeechSynthesisVoice | undefined {
   return synth?.getVoices().filter((voice) => voice.lang.replace("_", "-") === LANG).sort((a, b) => score(b) - score(a))[0];
 }
 let reading = 0;
+const readingListeners = new Set<(on: boolean) => void>();
+const announce = (on: boolean) => { for (const listener of readingListeners) listener(on); };
+/** Tells when a voice can really be heard, so the interviewer never pretends to speak. */
+export function onReading(listener: (on: boolean) => void) { readingListeners.add(listener); return () => { readingListeners.delete(listener); }; }
 export async function readAloud(text: string): Promise<void> {
   if (!synth) return;
   const turn = ++reading;
@@ -30,11 +34,12 @@ export async function readAloud(text: string): Promise<void> {
   const voice = bestVoice();
   if (voice) utterance.voice = voice;
   await new Promise<void>((done) => {
-    utterance.onend = utterance.onerror = () => done();
+    utterance.onstart = () => { if (turn === reading) announce(true); };
+    utterance.onend = utterance.onerror = () => { if (turn === reading) announce(false); done(); };
     synth.speak(utterance);
   });
 }
-export function stopReading() { reading++; synth?.cancel(); }
+export function stopReading() { reading++; synth?.cancel(); announce(false); }
 
 // ───────────── Speech to text ─────────────
 
@@ -140,7 +145,7 @@ export class AnswerRecorder {
       this.#meter = window.setInterval(() => {
         analyser.getFloatTimeDomainData(samples);
         this.handlers.onLevel(Math.min(1, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length) * 6));
-      }, 120);
+      }, 80);
     } catch { /* the meter is optional */ }
   }
   #listen() {

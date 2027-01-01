@@ -7,27 +7,26 @@ import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
 import { loadAi, mutate, notify, quick, useAction, useAppState, useStore, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
-import { applyTheme, currentTheme, THEMES, type Theme } from "../theme.ts";
+import { Portrait } from "./portrait.tsx";
 import { Advice, Choice, ErrorText, Mark, optionsOf, SaveBar, Section, SelectField, TextArea, TextField } from "../ui.tsx";
 
-export function MePage() {
-  return (
+export function MePage({ query }: { query: URLSearchParams }) {
+  return <>
+    <Portrait card={query.get("card") ?? ""} />
     <div class="page">
-      <h1>マイ情報</h1>
-      <ResumeSection /><ReviewSection /><ConditionsSection /><AiSection /><DisplaySection /><BackupSection />
+      <ResumeSection /><ReviewSection /><ConditionsSection /><AiSection /><LanguageSection /><BackupSection />
     </div>
-  );
+  </>;
 }
 function ResumeSection() {
-  const { profile, experiences } = useAppState();
+  const { profile } = useAppState();
   const { busy, error, run } = useAction();
   const picker = useRef<HTMLInputElement>(null);
   const draft = useDraft("resume", { resumeText: profile.resumeText });
-  const importing = useTask("importResume", {});
   const upload = (file: File | undefined) => file && run(async () => { await mutate(() => api.uploadResume(file)); draft.discard(); notify("読み込みました"); });
   const has = Boolean(profile.resumeText);
   return (
-    <Section title="職務経歴書" note="相性の確認、書類、回答の下書きは、ここに書かれた事実をもとにします。">
+    <Section title="職務経歴書" id="resume" note="相性の確認、書類、回答の下書きは、ここに書かれた事実をもとにします。">
       <div class="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void upload(e.dataTransfer?.files[0]); }}>
         <p>{has ? <><strong>{profile.resumeFile || "貼り付けた文章"}</strong>{profile.resumeUpdatedAt && <span class="muted">　{formatStamp(profile.resumeUpdatedAt)}に更新</span>}</> : "ファイルをここに置くか、選んでください。Word、PDF、Markdown、テキストに対応しています。"}</p>
         <input ref={picker} type="file" class="visually-hidden" tabIndex={-1} aria-label="職務経歴書のファイル" accept=".docx,.pdf,.md,.txt" onChange={(e) => { void upload(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
@@ -38,7 +37,6 @@ function ResumeSection() {
         <TextArea label="職務経歴書の本文" rows={16} maxLength={60_000} value={draft.value.resumeText} onValue={(resumeText) => draft.patch({ resumeText })} />
       </details>
       <SaveBar draft={draft} save={(changed) => mutate(() => api.saveProfile(changed))} />
-      {has && experiences.length === 0 && <><TaskStatus entry={importing} />{!importing && <div class="next-step"><p>職務経歴書から、面接で使う経験カードを作れます。</p><AiButton name="importResume" input={{}} primary>経験カードを作る</AiButton></div>}</>}
     </Section>
   );
 }
@@ -98,14 +96,12 @@ function AiSection() {
     </Section>
   );
 }
-function DisplaySection() {
+function LanguageSection() {
   const { settings } = useAppState();
-  const [theme, setTheme] = useState<Theme>(currentTheme);
   return (
-    <Section title="言語と表示">
-      <Choice legend="助言の言語" value={settings.coachLanguage} options={optionsOf(COACH_LANGUAGES) as { value: CoachLanguage; label: string }[]} onValue={(coachLanguage) => void quick(() => api.saveSettings({ coachLanguage }), "助言の言語を変更しました")} />
+    <Section title="助言の言語">
+      <Choice legend="助言の言語" hideLegend value={settings.coachLanguage} options={optionsOf(COACH_LANGUAGES) as { value: CoachLanguage; label: string }[]} onValue={(coachLanguage) => void quick(() => api.saveSettings({ coachLanguage }), "助言の言語を変更しました")} />
       <p class="note">面接で話す文章と、送る文章は常に日本語です。</p>
-      <Choice legend="画面の明るさ" value={theme} options={optionsOf(THEMES) as { value: Theme; label: string }[]} onValue={(next) => { setTheme(next); applyTheme(next); }} />
     </Section>
   );
 }

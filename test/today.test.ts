@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Application, Interview, type State } from "../src/shared/model.ts";
-import { dailyQuestion, todayItems } from "../src/web/today.ts";
-import { demoState, emptyState } from "./fixtures.ts";
+import { todayItems } from "../src/web/today.ts";
+import { emptyState } from "./fixtures.ts";
 
 const now = new Date(2027, 0, 15, 10, 0);
 const at = now.toISOString();
@@ -28,11 +28,4 @@ test("書類選考は10日で確認を促し、終了した応募は出さない
   const waiting = (appliedOn: string) => todayItems(state(app({ stage: "applied", appliedOn })), now).map(i => i.kind);
   assert.deepEqual(waiting("2027-01-06"), []); assert.deepEqual(waiting("2027-01-05"), ["followup"]);
   assert.deepEqual(todayItems(state(app({ stage: "closed", nextAction: { text: "返信", due: "2027-01-10" }, interviews: [interview({ at: "2027-01-16T10:00" })] })), now), []);
-});
-test("今日の1問は、練習していない下書きから選び、同じ日に繰り返さない", () => {
-  const s: State = { ...demoState(), practices: [] }, first = dailyQuestion(s, now)!;
-  assert.equal(first.answer.status, "draft"); assert.equal(first.doneToday, false);
-  s.practices.push({ id: "p", mode: "single", title: "", answerId: first.answer.id, plannedTurns: 1, turns: [{ question: "q", answer: "a", seconds: 10 }], createdAt: at, updatedAt: at });
-  const next = dailyQuestion(s, now)!;
-  assert.notEqual(next.answer.id, first.answer.id); assert.equal(next.doneToday, true);
 });

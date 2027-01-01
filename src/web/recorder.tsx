@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { clock, duration, speakingSeconds } from "./dates.ts";
 import { readLocal, writeLocal } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
-import { Ruler } from "./ruler.tsx";
 import { allowRemote, AnswerRecorder, installLocalSpeech, remoteAllowed, speechSupport, stopReading, type SpeechSupport } from "./speech.ts";
 import { ErrorText, message } from "./ui.tsx";
+import { VoiceLine, type Sample } from "./voice.tsx";
 
 type Saved = { text: string; seconds: number };
 type Props = {
@@ -16,6 +16,8 @@ type Props = {
   /** Rejects when sending failed; the text is then kept. */
   onSubmit: (text: string, seconds: number) => Promise<unknown>;
   onRecording?: (recording: boolean) => void;
+  /** Shown before the answer starts, such as 質問しています. */
+  status?: string;
 };
 function cue(seconds: number, target: number): string {
   if (seconds < 10) return "まず結論を一文で";
@@ -24,7 +26,7 @@ function cue(seconds: number, target: number): string {
   return "目安を過ぎました。結論に戻って締めましょう";
 }
 
-export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording }: Props) {
+export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording, status }: Props) {
   const storageKey = `draft:${draftKey}`;
   const [support, setSupport] = useState<SpeechSupport | null>(null);
   const [typing, setTyping] = useState(() => readLocal<boolean>("answer-by-typing") ?? false);
@@ -34,11 +36,15 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
   const [opening, setOpening] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
   const [elapsed, setElapsed] = useState(0);
-  const [level, setLevel] = useState(0);
+  /** The microphone's level over time; empty for a typed answer. */
+  const samples = useRef<Sample[]>([]);
+  const [heard, setHeard] = useState(0);
   const [error, setError] = useState("");
   const recorder = useRef<AnswerRecorder | null>(null);
   const url = useRef("");
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => { const box = transcript.current; if (box) box.scrollTop = box.scrollHeight; }, [live]);
 
   const setAnswer = (next: Saved) => { setAnswerState(next); writeLocal(storageKey, next.text ? next : undefined); };
   const setAudio = (next: string) => { if (url.current) URL.revokeObjectURL(url.current); url.current = next; setAudioUrl(next); };
@@ -68,7 +74,6 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
     setPhase("stopping");
     const result = await current.stop();
     recorder.current = null;
-    setLevel(0);
     setPhase("idle");
     onRecording?.(false);
     setAnswer({ text: result.text.trim(), seconds: Math.round(result.seconds) });
@@ -80,10 +85,11 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
   const record = async (local: boolean) => {
     stopReading();
     setError(""); setLive({ settled: "", interim: "" }); setElapsed(0); setOpening(""); setAudio("");
+    samples.current = []; setHeard(0);
     setPhase("starting");
     const next = new AnswerRecorder({
       onText: (settled, interim) => setLive({ settled, interim }),
-      onLevel: setLevel,
+      onLevel: (level) => { samples.current.push([next.seconds, level]); setHeard(samples.current.length); },
       onFail: (text) => { setError(text); void finish(); },
     }, local);
     recorder.current = next;
@@ -106,7 +112,7 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
   };
   const send = async () => {
     setPhase("sending"); setError("");
-    try { await onSubmit(answer.text.trim(), answer.seconds); setAnswer({ text: "", seconds: 0 }); setAudio(""); setOpening(""); }
+    try { await onSubmit(answer.text.trim(), answer.seconds); setAnswer({ text: "", seconds: 0 }); setAudio(""); setOpening(""); samples.current = []; setHeard(0); }
     catch (reason) { setError(message(reason)); }
     finally { setPhase("idle"); }
   };
@@ -118,17 +124,8 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
 
   return (
     <div class={recording ? "recorder is-recording" : "recorder"}>
-      <div class="recorder-time">
-        <span class="recorder-clock">{clock(shown)}</span>
-        <span class="recorder-cue">
-          {recording ? cue(elapsed, target)
-            : answer.seconds ? (answer.seconds > target ? `目安より${duration(answer.seconds - target)}長い` : answer.seconds < target * 0.4 ? "目安よりかなり短い" : "目安の中に収まっています")
-            : hasText ? "話したときのおおよその長さ" : "最初の10秒で結論を言う"}
-        </span>
-        {recording && <span class="level" aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0.03, level)})` }} /></span>}
-      </div>
-      <Ruler seconds={shown} target={target} />
-
+      <div class="recorder-panel">
+      {(recording || status && !answer.text && phase === "idle") && <p class="state" role="status">{recording ? "聞いています" : status}</p>}
       {phase === "consent" && <div class="consent" role="group" aria-label="音声認識の確認">
         <p><strong>{support === "downloadable" ? "このMacの中だけで音声認識できます。" : "声はブラウザの音声認識サービスに送られます。"}</strong></p>
         <p>{support === "downloadable"
@@ -141,7 +138,7 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
         </div>
       </div>}
 
-      {recording && <div class="transcript" aria-label="認識中の文章">
+      {recording && <div class="transcript" ref={transcript} aria-label="認識中の文章">
         {live.settled}<span class="interim">{live.interim}</span>
         {!live.settled && !live.interim && <span class="interim">話し始めると、ここに文字が出ます。</span>}
       </div>}
@@ -162,16 +159,28 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording 
       </div>}
       <ErrorText text={error} />
 
-      {phase !== "consent" && <div class="actions recorder-actions">
-        {recording
-          ? <button type="button" class="record-button stop" disabled={phase === "stopping"} onClick={finish}><Icon name="stop" />{phase === "stopping" ? "文字にしています" : "話し終える"}</button>
-          : <>
-            {hasText && <button type="button" class="primary" disabled={phase !== "idle"} onClick={send}>{phase === "sending" ? "送っています" : submitLabel}</button>}
-            {speakMode && <button type="button" class={hasText ? "" : "record-button"} disabled={phase !== "idle"} onClick={begin}><Icon name="practice" />{phase === "starting" ? "マイクを準備しています" : hasText ? "話し直す" : "話し始める"}</button>}
-            {canSpeak && !(speakMode && hasText) && <button type="button" class="quiet" disabled={phase === "sending"} onClick={() => choose(speakMode)}><Icon name={speakMode ? "keyboard" : "practice"} size={18} />{speakMode ? "文字で入力する" : "声で答える"}</button>}
-          </>}
-      </div>}
       {support === "none" && <p class="note">このブラウザは音声認識に対応していないため、文字で入力します。声で練習するにはChromeかSafariで開いてください。</p>}
+      </div>
+      <VoiceLine seconds={shown} target={target} samples={samples.current} count={heard} />
+      <div class="recorder-foot">
+        <div class="recorder-time">
+          <span class="recorder-clock">{clock(shown)}</span>
+          <span class="recorder-cue">
+            {recording ? cue(elapsed, target)
+              : answer.seconds ? (answer.seconds > target ? `目安より${duration(answer.seconds - target)}長い` : answer.seconds < target * 0.4 ? "目安よりかなり短い" : "目安の中に収まっています")
+              : hasText ? "話したときのおおよその長さ" : "最初の10秒で結論を言う"}
+          </span>
+        </div>
+        {phase !== "consent" && !recording && <div class="recorder-other">
+          {speakMode && hasText && <button type="button" class="quiet" disabled={phase !== "idle"} onClick={begin}><Icon name="practice" size={18} />{phase === "starting" ? "マイクを準備しています" : "話し直す"}</button>}
+          {canSpeak && !(speakMode && hasText) && <button type="button" class="quiet" disabled={phase === "sending"} onClick={() => choose(speakMode)}><Icon name={speakMode ? "keyboard" : "practice"} size={18} />{speakMode ? "文字で入力する" : "声で答える"}</button>}
+        </div>}
+        {phase !== "consent" && support !== null && <div class="recorder-main">
+          {recording ? <button type="button" class="primary big stop" disabled={phase === "stopping"} onClick={finish}><Icon name="stop" />{phase === "stopping" ? "文字にしています" : "話し終える"}</button>
+            : hasText || !speakMode ? <button type="button" class="primary big" disabled={phase !== "idle" || !hasText} onClick={send}>{phase === "sending" ? "送っています" : submitLabel}</button>
+            : <button type="button" class="primary big" disabled={phase !== "idle"} onClick={begin}><Icon name="practice" />{phase === "starting" ? "マイクを準備しています" : "話し始める"}</button>}
+        </div>}
+      </div>
     </div>
   );
 }

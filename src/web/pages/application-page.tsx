@@ -7,6 +7,7 @@ import { Icon } from "../icons.tsx";
 import { nextInterview } from "../pipeline.ts";
 
 import { mutate, quick, useAction, useAppState, useNow } from "../store.ts";
+import { signalOf, Strand } from "../strand.tsx";
 import { ErrorText, ExternalLink, TextField } from "../ui.tsx";
 import { DocumentsTab } from "./application-documents.tsx";
 import { FitTab } from "./application-fit.tsx";
@@ -22,21 +23,24 @@ const defaultTab = (a: Application): Tab => a.interviews.length || a.stage === "
 
 export function ApplicationPage({ id, tab, sub, query }: { id: string; tab: string; sub: string; query: URLSearchParams }) {
   const a = useAppState().applications.find((item) => item.id === id);
+  const now = useNow();
   if (!a) return <div class="page"><h1>この応募先は見つかりません</h1><p><a href="#/applications">応募の一覧へ</a></p></div>;
   const current = tab in TABS ? tab as Tab : defaultTab(a);
   const base = `#/applications/${encodeURIComponent(a.id)}`;
+  const signal = signalOf(a, now);
   const facts = [a.channel, a.location, a.salary].filter(Boolean);
   return (
     <div class="page">
       <a class="back" href="#/applications"><Icon name="back" size={18} />応募</a>
       <div class="application-head">
         <div>
-          <h1>{a.company}</h1>
+          <h1 class="display">{a.company}</h1>
           {a.role && <p class="lead">{a.role}</p>}
           <p class="facts">{facts.map((fact) => <span key={fact}>{fact}</span>)}{a.url && <ExternalLink url={a.url}>求人ページ</ExternalLink>}</p>
         </div>
         <StageSelect application={a} />
       </div>
+      <div class="standing"><span>{signal.text}</span><Strand signal={signal} /></div>
       <NextAction application={a} key={a.id} />
       <nav class="tabs" aria-label={`${a.company}の内容`}>
         {(Object.keys(TABS) as Tab[]).map((name) => <a key={name} href={`${base}/${name}`} aria-current={name === current ? "page" : undefined}>{TABS[name]}</a>)}

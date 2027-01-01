@@ -1,14 +1,18 @@
 // The practice room: little chrome, one question, one answer at a time.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { INTERVIEW_KINDS, type Practice } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { duration } from "../dates.ts";
+import { memoryOf } from "../../shared/learning.ts";
+import { daysFrom, duration, formatDate, localDay } from "../dates.ts";
+import { readLocal, writeLocal } from "../drafts.ts";
+import { Face, type Mood } from "../face.tsx";
 import { Attempts, FeedbackView } from "../feedback.tsx";
 import { Icon } from "../icons.tsx";
+import { MemoryMark, SetLine, usePlan, why, practiceHref as answerHref } from "../learning.tsx";
 import { Recorder } from "../recorder.tsx";
 import { go } from "../route.ts";
-import { canRead, readAloud, readAloudOn, setReadAloud, stopReading } from "../speech.ts";
-import { mutate, quick, startTask, useAppState, useStore, useTask } from "../store.ts";
+import { canRead, onReading, readAloud, readAloudOn, setReadAloud, stopReading } from "../speech.ts";
+import { mutate, quick, startTask, useAppState, useNow, useStore, useTask } from "../store.ts";
 import { TaskStatus } from "../task.tsx";
 import { Advice, ConfirmButton, CopyButton, Prose } from "../ui.tsx";
 
@@ -18,9 +22,19 @@ export function PracticeSession({ id }: { id: string }) {
   if (!practice) return <div class="page narrow"><h1>この練習は見つかりません</h1><p><a href="#/practice">練習へ戻る</a></p></div>;
   return practice.mode === "mock" ? <MockSession practice={practice} /> : <SingleSession practice={practice} />;
 }
-function Bar({ practice: p, children }: { practice: Practice; children?: preact.ComponentChildren }) {
+function Bar({ practice: p, center, children }: { practice: Practice; center?: preact.ComponentChildren; children?: preact.ComponentChildren }) {
   const back = p.interviewId && p.applicationId ? `#/applications/${encodeURIComponent(p.applicationId)}/interviews/${encodeURIComponent(p.interviewId)}` : "#/practice";
-  return <header class="session-bar"><a class="back" href={back}><Icon name="back" size={18} />{p.interviewId ? "面接へ戻る" : "練習へ戻る"}</a><div>{children}</div></header>;
+  return <header class="session-bar"><a class="back" href={back}><Icon name="back" size={18} />{p.interviewId ? "面接へ戻る" : "練習へ戻る"}</a>{center}<div>{children}</div></header>;
+}
+/** What the interviewer is doing, from what the app is doing: nothing here is acted. */
+function useMood(recording: boolean, thinking: boolean): Mood {
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => onReading(setSpeaking), []);
+  return recording ? "listen" : thinking ? "think" : speaking ? "ask" : "front";
+}
+/** The stage: the question on the left, the interviewer between, the answer on the right. */
+function Stage({ mood, children }: { mood: Mood; children: preact.ComponentChildren }) {
+  return <div class="session stage"><Face mood={mood} place={{ x: 0.5, y: 0.43, size: 0.5 }} />{children}</div>;
 }
 /** Reads the question once when it first appears, if the user wants that. */
 function Question({ text, quiet, heading = true }: { text: string; quiet?: boolean; heading?: boolean }) {
@@ -28,7 +42,7 @@ function Question({ text, quiet, heading = true }: { text: string; quiet?: boole
   useEffect(() => { if (on && !quiet) void readAloud(text); }, [text]);
   return (
     <div class="question">
-      {heading ? <h1>{text}</h1> : <h2>{text}</h2>}
+      {heading ? <h1 class={text.length > 90 ? "longer" : text.length > 36 ? "long" : ""}>{text}</h1> : <h2>{text}</h2>}
       {canRead && <div class="question-tools">
         <button type="button" class="quiet" onClick={() => void readAloud(text)}><Icon name="speaker" size={18} />質問を聞く</button>
         <label class="switch"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.currentTarget.checked); setReadAloud(e.currentTarget.checked); }} />自動で読み上げる</label>
@@ -42,49 +56,92 @@ const practiceHref = (question: string, p: Practice) => `#/practice/start?${new 
 // ───────────── One question ─────────────
 
 function SingleSession({ practice: p }: { practice: Practice }) {
-  const { answers } = useAppState();
-  const answer = answers.find((a) => a.id === p.answerId);
+  const state = useAppState();
+  const answer = state.answers.find((a) => a.id === p.answerId);
   const question = answer?.question ?? p.turns[0]?.question ?? p.title;
   const target = answer?.targetSeconds ?? 60;
   const last = p.turns.length - 1;
+  const draftKey = `answer:${p.id}`, peekKey = `draft:peeked:${p.id}`;
   const [selected, setSelected] = useState(last);
-  const [answering, setAnswering] = useState(p.turns.length === 0);
-  const result = useRef<HTMLDivElement>(null);
+  // An unsent answer is waiting: come back to it, not to the last feedback.
+  const [answering, setAnswering] = useState(() => p.turns.length === 0 || Boolean(readLocal(`draft:${draftKey}`) || readLocal(peekKey)));
+  const [recording, setRecording] = useState(false);
+  const [peeked, setPeeked] = useState(() => readLocal<boolean>(peekKey) ?? false);
   const shown = Math.min(Math.max(selected, 0), last);
   const turn = p.turns[shown];
   const input = { practiceId: p.id, turn: Math.max(shown, 0) };
   const task = useTask("feedback", input);
+  const thinking = task?.status === "running" && !turn?.feedback;
+  const mood = useMood(recording, thinking && !answering);
+  const peek = () => { if (!peeked) { setPeeked(true); writeLocal(peekKey, true); } };
 
   const submit = async (text: string, seconds: number) => {
-    const { state } = await mutate(() => api.addTurn(p.id, { question, answer: text, seconds }));
-    const index = state.practices.find((item) => item.id === p.id)!.turns.length - 1;
+    const { state: after } = await mutate(() => api.addTurn(p.id, { question, answer: text, seconds, peeked }));
+    const index = after.practices.find((item) => item.id === p.id)!.turns.length - 1;
+    writeLocal(peekKey, undefined); setPeeked(false);
     setSelected(index); setAnswering(false);
     scrollTo({ top: 0 });
     void startTask("feedback", { practiceId: p.id, turn: index });
   };
+  const again = p.turns.length < 30
+    ? <button type="button" class="primary big" onClick={() => { setAnswering(true); scrollTo({ top: 0 }); }}><Icon name="practice" />もう一度答える</button>
+    : <a class="button primary big" href={practiceHref(question, p)}>新しい記録で続ける</a>;
+  const bar = <Bar practice={p}>{p.turns.length > 0 && !answering && <ConfirmButton label="記録を消す" question="この質問の練習記録をすべて消しますか。" confirm="消す" onConfirm={async () => { if (await quick(() => api.deletePractice(p.id), "消しました")) go("#/practice"); }} />}
+    {p.turns.length > 0 && answering && !recording && <button type="button" class="quiet" onClick={() => setAnswering(false)}>これまでの回答を見る</button>}</Bar>;
+  const notes = answer && (answer.points.length > 0 || answer.script);
+
+  if (answering || thinking) return (
+    <Stage mood={mood}>
+      {bar}
+      <div class="stage-question">
+        <Question text={question} quiet={p.turns.length > 0} />
+        {answering && notes && <details class="cues" onToggle={(e) => { if (e.currentTarget.open) peek(); }}>
+          <summary>要点を見る</summary>
+          {answer.points.length > 0 ? <ul class="bullets" lang="ja">{answer.points.map((point, i) => <li key={i}>{point}</li>)}</ul> : <Prose text={answer.script} />}
+        </details>}
+        {answering && notes && <p class="note" role="status">{peeked ? "要点を見たので、今回は「見ないで答えた」に数えません。練習としては十分役に立ちます。" : "まずは見ないで、思い出しながら。"}</p>}
+      </div>
+      {answering ? <Recorder draftKey={draftKey} target={target} submitLabel="フィードバックをもらう" onSubmit={submit} onRecording={setRecording} status={mood === "ask" ? "質問しています" : undefined} />
+        : <div class="recorder-panel"><p class="state">読んでいます</p><div aria-live="polite"><TaskStatus entry={task} /></div>{turn && <Prose text={turn.answer} lang="ja" />}</div>}
+    </Stage>
+  );
   return (
     <div class="session">
-      <Bar practice={p}>{p.turns.length > 0 && <ConfirmButton label="記録を消す" question="この質問の練習記録をすべて消しますか。" confirm="消す" onConfirm={async () => { if (await quick(() => api.deletePractice(p.id), "消しました")) go("#/practice"); }} />}</Bar>
-      <Question text={question} quiet={p.turns.length > 0} />
-      {answer && (answer.points.length > 0 || answer.script) && answering && <details class="cues"><summary>要点を見る</summary>{answer.points.length > 0 ? <ul class="bullets" lang="ja">{answer.points.map((point, i) => <li key={i}>{point}</li>)}</ul> : <Prose text={answer.script} />}</details>}
-      {answering
-        ? <Recorder draftKey={`answer:${p.id}`} target={target} submitLabel="フィードバックをもらう" onSubmit={submit} />
-        : p.turns.length < 30
-          ? <div class="actions"><button type="button" class="record-button" onClick={() => setAnswering(true)}><Icon name="practice" />もう一度答える</button></div>
-          : <div class="actions"><a class="button" href={practiceHref(question, p)}>新しい記録で続ける</a></div>}
-      {p.turns.length > 0 && !answering && turn && <div ref={result}>
-        <Attempts turns={p.turns} target={target} selected={shown} onSelect={setSelected} />
+      {bar}
+      <Question text={question} quiet />
+      {turn && <>
         <div aria-live="polite"><TaskStatus entry={task} /></div>
         {turn.feedback ? <>
-          <FeedbackView feedback={turn.feedback} />
+          <FeedbackView feedback={turn.feedback}>
+            <div class="again">{again}<Return practice={p} peeked={turn.peeked} /></div>
+          </FeedbackView>
           <div class="compare">
             <div><h3>あなたの回答{turn.seconds ? <span class="muted">　{duration(turn.seconds)}</span> : null}</h3><Prose text={turn.answer} lang="ja" /></div>
             <div class="compare-better"><h3>同じ内容を、より伝わる形に</h3><Prose text={turn.feedback.improved} lang="ja" /><SaveImproved practice={p} question={question} text={turn.feedback.improved} /></div>
           </div>
-          {turn.feedback.followUp && <div class="follow-up"><h3>続けて聞かれそうな質問</h3><p>{turn.feedback.followUp}</p><a class="button" href={practiceHref(turn.feedback.followUp, p)}>この質問にも答える</a></div>}
-          {answer?.status === "draft" && <div class="follow-up"><p>本番で言えそうなら、回答帳に印を付けておけます。</p><button type="button" onClick={() => void quick(() => api.saveAnswer(answer.id, { status: "ready" }), "準備できた回答にしました")}><Icon name="check" size={18} />準備できた回答にする</button></div>}
-        </> : <div class="plain-answer"><h3>あなたの回答</h3><Prose text={turn.answer} lang="ja" />{!task && <div class="actions"><button type="button" class="primary" onClick={() => void startTask("feedback", input)}>フィードバックをもらう</button></div>}</div>}
-      </div>}
+        </> : <div class="plain-answer"><h3>あなたの回答</h3><Prose text={turn.answer} lang="ja" /><div class="actions">{!task && <button type="button" class="primary big" onClick={() => void startTask("feedback", input)}>フィードバックをもらう</button>}{task ? again : <button type="button" onClick={() => setAnswering(true)}>もう一度答える</button>}</div></div>}
+        <section class="sheet-part"><h3>これまでの回答</h3><Attempts turns={p.turns} target={target} selected={shown} onSelect={(index) => { setSelected(index); scrollTo({ top: 0 }); }} /></section>
+        {turn.feedback?.followUp && <div class="follow-up"><h3>続けて聞かれそうな質問</h3><p class="lead">{turn.feedback.followUp}</p><a class="button" href={practiceHref(turn.feedback.followUp, p)}>この質問にも答える</a></div>}
+        {turn.feedback && answer?.status === "draft" && <div class="follow-up"><p>本番で言えそうなら、回答帳に印を付けておけます。</p><button type="button" onClick={() => void quick(() => api.saveAnswer(answer.id, { status: "ready" }), "準備できた回答にしました")}><Icon name="check" size={18} />準備できた回答にする</button></div>}
+      </>}
+    </div>
+  );
+}
+/** When this question comes back, and what is left of today's set. */
+function Return({ practice: p, peeked }: { practice: Practice; peeked: boolean }) {
+  const state = useAppState(), now = useNow(), plan = usePlan();
+  const answer = state.answers.find((a) => a.id === p.answerId);
+  const memory = answer && answer.category !== "reverse" ? memoryOf(answer, state, now) : null;
+  const next = plan.items.find((item) => item.answer.id !== p.answerId);
+  const today = answer && memory?.last && daysFrom(now, memory.last) === 0;
+  return (
+    <div class="return">
+      {memory?.due ? <p><strong>{memory.overdue >= 0 ? "今日が復習の日です" : `次は${formatDate(localDay(memory.due))}に戻ってきます`}</strong><MemoryMark memory={memory} next={false} /></p>
+        : !answer && <p class="note">回答帳に保存すると、忘れかけたころに復習できます。</p>}
+      {peeked && <p class="note">この回は要点を見て答えたので、「見ないで答えた」には数えていません。</p>}
+      {today && (next
+        ? <p class="return-next"><span>{why(next, now)}</span><a href={answerHref(next.answer)}>次の質問へ：{next.answer.question}</a></p>
+        : <p class="return-next"><SetLine done={Math.min(plan.doneToday, 3)} total={Math.min(plan.total, 3)} /><span>今日の練習はここまでです。</span></p>)}
     </div>
   );
 }
@@ -114,30 +171,37 @@ function MockSession({ practice: p }: { practice: Practice }) {
   const number = Math.min(answered + 1, p.plannedTurns);
   const [started, setStarted] = useState(p.turns.length > 0);
   const begin = () => { setStarted(true); void startTask("mockNext", input); };
+  const [recording, setRecording] = useState(false);
+  const [sending, setSending] = useState(false);
+  const thinking = sending || next?.status === "running" || reporting?.status === "running";
+  const mood = useMood(recording, thinking);
   const submit = async (text: string, seconds: number) => {
-    await mutate(() => api.addTurn(p.id, { question: open!.question, answer: text, seconds }));
+    setSending(true);
+    try { await mutate(() => api.addTurn(p.id, { question: open!.question, answer: text, seconds })); }
+    finally { setSending(false); }
     void (answered + 1 < p.plannedTurns ? startTask("mockNext", input) : startTask("mockReport", input));
   };
   if (p.report) return <MockResult practice={p} />;
   return (
-    <div class="session">
-      <Bar practice={p}>{started && answered > 0 && !reporting && <ConfirmButton harmless label="ここで終える" question="ここまでの回答で講評を出します。" confirm="終える" onConfirm={() => startTask("mockReport", input)} />}</Bar>
-      <p class="progress"><span>{p.title}</span>{started && <span>質問 {number} / {p.plannedTurns}</span>}</p>
+    <Stage mood={mood}>
+      <Bar practice={p} center={<p class="progress"><span>{p.title}</span>{started && <span>質問 {number} / {p.plannedTurns}</span>}</p>}>{started && answered > 0 && !reporting && !recording && <ConfirmButton harmless label="ここで終える" question="ここまでの回答で講評を出します。" confirm="終える" onConfirm={() => startTask("mockReport", input)} />}</Bar>
       {!started || p.turns.length === 0 && !next
-        ? <div class="mock-intro">
-          <h1>{INTERVIEW_KINDS[p.interviewKind ?? "first"]}の模擬面接を始めます</h1>
-          <p>全部で{p.plannedTurns}問です。途中では評価を出しません。答えに詰まっても、本番と同じようにそのまま続けてください。</p>
-          <div class="actions"><button type="button" class="record-button" onClick={begin}>{ai && !ai.connected ? "AIを接続して始める" : "最初の質問を聞く"}</button></div>
-        </div>
+        ? <>
+          <div class="stage-question"><h1>{INTERVIEW_KINDS[p.interviewKind ?? "first"]}の模擬面接を始めます</h1></div>
+          <div class="recorder-panel"><p>全部で{p.plannedTurns}問です。途中では評価を出しません。</p><p>答えに詰まっても、本番と同じようにそのまま続けてください。</p></div>
+          <div class="recorder-foot"><div class="recorder-main"><button type="button" class="primary big" onClick={begin}>{ai && !ai.connected ? "AIを接続して始める" : "最初の質問を聞く"}</button></div></div>
+        </>
         : open && !reporting
-          ? <><Question text={open.question} /><Recorder key={p.turns.length} draftKey={`mock:${p.id}:${p.turns.length}`} target={90} submitLabel={answered + 1 < p.plannedTurns ? "答えて次の質問へ" : "答えて面接を終える"} onSubmit={submit} /></>
-          : <div class="mock-wait"><h1 class="visually-hidden">{p.title}</h1>
-            <TaskStatus entry={next?.status !== "done" && !reporting ? next : reporting} note="ほかのページへ移っても、ここから続けられます。" />
-            {next?.status !== "running" && next?.status !== "failed" && !reporting && <div class="actions">{answered < p.plannedTurns
-              ? <button type="button" class="primary" onClick={() => void startTask("mockNext", input)}>次の質問へ</button>
-              : <button type="button" class="primary" onClick={() => void startTask("mockReport", input)}>講評を見る</button>}</div>}
-          </div>}
-    </div>
+          ? <><div class="stage-question"><Question text={open.question} /></div><Recorder key={p.turns.length} draftKey={`mock:${p.id}:${p.turns.length}`} target={90} submitLabel={answered + 1 < p.plannedTurns ? "答えて次の質問へ" : "答えて面接を終える"} onSubmit={submit} onRecording={setRecording} status={mood === "ask" ? "質問しています" : undefined} /></>
+          : <><h1 class="visually-hidden">{p.title}</h1>
+            <div class="recorder-panel">{thinking && <p class="state">考えています</p>}
+              <TaskStatus entry={next?.status !== "done" && !reporting ? next : reporting} note="ほかのページへ移っても、ここから続けられます。" />
+            </div>
+            {next?.status !== "running" && next?.status !== "failed" && !reporting && <div class="recorder-foot"><div class="recorder-main">{answered < p.plannedTurns
+              ? <button type="button" class="primary big" onClick={() => void startTask("mockNext", input)}>次の質問へ</button>
+              : <button type="button" class="primary big" onClick={() => void startTask("mockReport", input)}>講評を見る</button>}</div></div>}
+          </>}
+    </Stage>
   );
 }
 function MockResult({ practice: p }: { practice: Practice }) {
@@ -147,7 +211,7 @@ function MockResult({ practice: p }: { practice: Practice }) {
     <div class="session">
       <Bar practice={p}><ConfirmButton label="記録を消す" question="この模擬面接の記録を消しますか。" confirm="消す" onConfirm={async () => { if (await quick(() => api.deletePractice(p.id), "消しました")) go("#/practice"); }} /></Bar>
       <p class="progress"><span>{p.title}</span><span>{turns.length}問</span></p>
-      <h1>面接の講評</h1>
+      <h1 class="display">面接の講評</h1>
       <p class="lead"><Advice text={report.overall} /></p>
       {report.priorities.length > 0 && <div class="sheet-part"><h2>次までに直すこと</h2><ol class="priorities">{report.priorities.map((item, i) => <li key={i}><strong><Advice text={item.issue} /></strong><Advice text={item.practice} /></li>)}</ol></div>}
       {report.strengths.length > 0 && <div class="sheet-part"><h2>伝わっていた強み</h2><ul class="bullets">{report.strengths.map((item, i) => <li key={i}><Advice text={item} /></li>)}</ul></div>}

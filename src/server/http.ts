@@ -10,7 +10,7 @@ import type { AI } from "./ai/types.ts";
 import { Coach } from "./coach.ts";
 import { AppError, describe } from "./errors.ts";
 import { readPosting, type PostingReader } from "./posting.ts";
-import { addInterview, addLog, applyIntake, findApplication, findInterview, findPractice, localDay, moveStage, newId, sent, timestamp, withDebriefTime } from "./records.ts";
+import { addInterview, addLog, applyIntake, checkConfirmed, findApplication, findInterview, findPractice, localDay, moveStage, newId, sent, timestamp, withDebriefTime } from "./records.ts";
 import { resumeText } from "./resume.ts";
 import type { Store } from "./store.ts";
 import { Tasks } from "./tasks.ts";
@@ -58,7 +58,7 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
   function edit<T extends { id: string; updatedAt: string }>(items: T[], id: string, value: Partial<T>) {
     const item = items.find(i => i.id === id);
     if (!item) throw new AppError(404, "対象が見つかりません。");
-    Object.assign(item, value, { updatedAt: timestamp() });
+    return Object.assign(item, value, { updatedAt: timestamp() });
   }
 
   const routes: [method: string, pattern: RegExp, handler: Handler][] = [
@@ -89,9 +89,9 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
 
     ["POST", /^\/api\/experiences$/, async ({ request }) => {
       const value = sent("experience", await json(request));
-      return change(s => { const item = Experience.parse({ ...value, id: newId(), updatedAt: timestamp() }); s.experiences.push(item); return item.id; });
+      return change(s => { const item = Experience.parse({ ...value, id: newId(), updatedAt: timestamp() }); checkConfirmed(item); s.experiences.push(item); return item.id; });
     }],
-    ["PATCH", /^\/api\/experiences\/([\w-]+)$/, async ({ request, params: [id] }) => { const value = sent("experience", await json(request)); return change(s => { edit(s.experiences, id, value); }); }],
+    ["PATCH", /^\/api\/experiences\/([\w-]+)$/, async ({ request, params: [id] }) => { const value = sent("experience", await json(request)); return change(s => { checkConfirmed(edit(s.experiences, id, { confirmed: false, ...value })); }); }],
     ["DELETE", /^\/api\/experiences\/([\w-]+)$/, ({ params: [id] }) => remove("experiences", id)],
 
     ["POST", /^\/api\/answers$/, async ({ request }) => {
@@ -141,10 +141,10 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
         const practice = findPractice(s, id), open = practice.turns.find(t => !t.answer);
         if (practice.mode === "mock") {
           if (!open) throw new AppError(409, "回答する質問がありません。");
-          Object.assign(open, { answer: value.answer, seconds: value.seconds });
+          Object.assign(open, { answer: value.answer, seconds: value.seconds, at: timestamp() });
         } else {
           if (practice.turns.length >= 30) throw new AppError(409, "この練習は30回に達しました。新しい練習を始めてください。");
-          practice.turns.push(value);
+          practice.turns.push({ ...value, at: timestamp() });
         }
         practice.updatedAt = timestamp();
       });

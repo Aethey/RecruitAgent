@@ -24,7 +24,6 @@ const PATHS = {
   partial: "M10 4.200 16.500 15.500h-13z",
   gap: "M5 5l10 10M15 5 5 15",
   unknown: "M7 7.500a3 3 0 1 1 4.300 2.700c-.9.500-1.300 1-1.300 2M10 15v.2",
-  theme: "M10 3.500a6.500 6.500 0 1 0 0 13zM10 3.500a6.500 6.500 0 0 1 0 13",
 } as const;
 export type IconName = keyof typeof PATHS;
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

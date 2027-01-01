@@ -7,7 +7,7 @@ import { go } from "../route.ts";
 import { mutate, quick, useAction } from "../store.ts";
 import { Advice, ConfirmButton, ErrorText, SaveBar, SelectField, TextArea, TextField } from "../ui.tsx";
 
-const PARTS = { situation: "状況", action: "自分がしたこと", result: "結果", reasoning: "判断の理由" } as const;
+export const PARTS = { situation: "状況", action: "自分がしたこと", result: "結果", reasoning: "判断の理由" } as const;
 type Part = keyof typeof PARTS;
 /** A first guess at where the missing fact belongs; the user can change it. */
 const guessPart = (text: string): Part => /なぜ|理由|判断|比較|選ん|選定|为什么|理由/.test(text) ? "reasoning" : /数値|結果|効果|改善|何%|削減|短縮|成果|数字/.test(text) ? "result" : /人数|期間|規模|体制|いつ|何人/.test(text) ? "situation" : "action";
@@ -31,11 +31,13 @@ export function ExperienceEditor({ experience: e }: { experience: Experience }) 
       <fieldset class="choice"><legend>どんな質問に使えるか</legend><div class="choice-options">{themes.map((theme) => <label key={theme}><input type="checkbox" checked={v.themes.includes(theme)} disabled={!v.themes.includes(theme) && v.themes.length >= 8} onChange={(event) => draft.patch({ themes: event.currentTarget.checked ? [...v.themes, theme] : v.themes.filter((t) => t !== theme) })} /><span>{theme}</span></label>)}</div></fieldset>
       <TextField label="使った技術" hint="「、」で区切ります。" value={v.tech} onValue={(next) => draft.patch({ tech: next })} />
       <SaveBar draft={draft} save={save} />
+      <p class="note">{e.confirmed ? "確認済みです。直すと、もう一度確認が必要になります。" : <>直したあと、<a href={`#/me?card=${encodeURIComponent(e.id)}`}>マイ情報で内容を確認</a>できます。</>}</p>
       <ConfirmButton label="この経験を削除" question="元に戻せません。" confirm="削除する" onConfirm={async () => { if (await quick(() => api.deleteExperience(e.id), "削除しました")) { draft.discard(); go("#/answers/experiences"); } }} />
     </div>
   );
 }
-function Missing({ experience: e, text }: { experience: Experience; text: string }) {
+/** An open question: answered onto the card, or set aside by the user. */
+export function Missing({ experience: e, text }: { experience: Experience; text: string }) {
   const draft = useDraft(`missing:${e.id}:${text}`, { value: "", part: guessPart(text) as Part });
   const { busy, error, run } = useAction();
   const { value, part } = draft.value;

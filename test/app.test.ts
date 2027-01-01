@@ -172,3 +172,15 @@ test("ほかのサイトや不正なパスからは使えない", async t => {
   await call("PATCH", "/api/applications/app-food", { stage: "nope" }, 400);
   await call("POST", "/api/tasks/toString", {}, 404);
 });
+
+test("経験カードは、未確認の点がなくなってから確認済みにでき、直すと確認前に戻る", async t => {
+  const { call } = await start(t);
+  const { id } = await call("POST", "/api/experiences", { title: "同期の設計", missing: ["何件減りましたか。"] });
+  const card = async () => (await call("GET", "/api/state")).state.experiences[0];
+  await call("PATCH", `/api/experiences/${id}`, { confirmed: true }, 400);
+  assert.equal((await card()).confirmed, false);
+  await call("PATCH", `/api/experiences/${id}`, { result: "月12件から0件になった。", missing: [], confirmed: true });
+  assert.equal((await card()).confirmed, true);
+  await call("PATCH", `/api/experiences/${id}`, { result: "月12件から1件になった。" });
+  assert.equal((await card()).confirmed, false);
+});

@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { duration, speakingSeconds } from "../dates.ts";
 import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
+import { MemoryNote } from "../learning.tsx";
 import { go } from "../route.ts";
 import { Ruler } from "../ruler.tsx";
 import { clearTask, mutate, quick, useTask } from "../store.ts";
@@ -32,6 +33,7 @@ export function AnswerEditor({ answer: a }: { answer: Answer }) {
         <TextArea label="質問" rows={1} maxLength={400} value={v.question} onValue={(next) => draft.patch({ question: next })} />
         <a class="button primary" href={`#/practice/start?answer=${encodeURIComponent(a.id)}`}><Icon name="practice" />練習する</a>
       </div>
+      <MemoryNote answer={a} />
       <div class="field-row three">
         <SelectField label="分類" value={v.category} options={optionsOf(ANSWER_CATEGORIES)} onValue={(next) => draft.patch({ category: next as AnswerCategory })} />
         <SelectField label="目安の長さ" value={String(v.targetSeconds)} options={[...new Set([30, 45, 60, 90, 120, 180, v.targetSeconds])].sort((x, y) => x - y).map((s) => ({ value: String(s), label: duration(s) }))} onValue={(next) => draft.patch({ targetSeconds: Number(next) })} />

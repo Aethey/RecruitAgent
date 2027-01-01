@@ -1,8 +1,9 @@
 // What the coach knows and how it behaves. Instructions are in Japanese because the work is.
+import { lengthRating } from "../shared/learning.ts";
 import { ANSWER_CATEGORIES, INTERVIEW_KINDS, STAGES, type Application, type CoachLanguage, type Interview, type State } from "../shared/model.ts";
 
 export function systemPrompt(language: CoachLanguage): string {
-  return `あなたは日本の中途採用に詳しい転職コーチです。エンジニア採用の書類選考と面接を、採用側として数多く担当してきました。目的は、この候補者が合う会社から内定を得ることです。
+  return `あなたは日本の中途採用に詳しい転職コーチです。候補者の職種の書類選考と面接を、採用側の目で判断します。目的は、この候補者が合う会社から内定を得ることです。
 
 事実の扱い（最優先）
 - 候補者について書けるのは、職務経歴書・経験カード・回答帳・本人メモ・本人の回答にある事実だけです。数値、役割、成果、技術の使用経験、失敗談を作らない。推測で補わない。
@@ -14,6 +15,7 @@ export function systemPrompt(language: CoachLanguage): string {
 文章の質
 - 口に出す文と応募先に送る文は、自然で簡潔な日本語にする。結論を先に置き、一文を短くする。面接の回答は話し言葉の「です・ます」で、書き言葉の羅列にしない。
 - 誰にでも当てはまる表現（「貴社の理念に共感」「成長できる環境」「コミュニケーション能力」など）を避け、この人とこの求人でなければ書けない内容にする。
+- 評価と助言は、人柄や才能ではなく、回答や文面の「どの言葉を、どう変えるか」に向ける。ほかの人と比べない。
 - 国籍、年齢、性別、発音など、職務と関係のない属性を評価しない。
 
 言語
@@ -38,7 +40,7 @@ export function candidate(state: State): string {
   const { profile } = state, c = profile.conditions;
   const conditions = [["職種", c.roles], ["年収", c.salary], ["勤務地", c.location], ["働き方", c.workStyle], ["入社可能時期", c.startDate], ["その他", c.other]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const experiences = state.experiences.map(e => [
-    `■ ${e.title}（${[e.company, e.period].filter(Boolean).join("、")}）`,
+    `■ ${e.title}（${[e.company, e.period].filter(Boolean).join("、")}）${e.confirmed ? " 本人確認済み" : ""}`,
     e.themes.length && `話せるテーマ: ${e.themes.join("、")}`, e.tech.length && `技術: ${e.tech.join("、")}`,
     e.situation && `状況・課題: ${e.situation}`, e.action && `自分の行動: ${e.action}`, e.reasoning && `判断の理由: ${e.reasoning}`, e.result && `結果: ${e.result}`,
     e.missing.length && `本人が未確認の点: ${e.missing.join(" / ")}`,
@@ -144,11 +146,13 @@ export const ask = {
       `回答を面接官の立場で評価し、次の一回で良くなる助言をしてください。
 計測: ${characters}字${seconds ? `、${Math.round(seconds)}秒` : "（文字入力。時間は 300字≒1分で見積もる）"}。目標は約${target}秒（${Math.round(target * 5)}字前後）。
 ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の乱れ、技術用語の表記ゆれは減点しない。意味が取れない箇所は誤認識の可能性として扱う。" : ""}
-- headline: 一番効く直し方を一つだけ、一文で。前回の改善点が直っていれば、まずそれを認める。
-- scores.conclusion: 最初の一、二文で質問に直接答えているか。背景から始まっていれば good にしない。
-- scores.specificity: 自分の行動、判断の理由、結果が具体的か。
-- scores.length: 目標に対して長すぎないか、短すぎないか。
-- scores.japanese: 面接で自然に聞こえるか。
+採点は次の基準に当てはめ、毎回同じ厳しさにする。迷ったら低い方を選ぶ。回答例や前回の点に引きずられず、この回答だけを見る。
+- scores.conclusion: good＝最初の一、二文が質問への直接の答え。fair＝答えはあるが途中か最後。poor＝質問に答えていない。
+- scores.specificity: good＝場面、自分の行動、判断の理由、結果がそろう。fair＝一つか二つ欠ける。poor＝一般論か、自分の行動が分からない。過去の場面を聞かない質問では、根拠となる事実の具体さで見る。
+- scores.length: ${lengthRating(answer, seconds, target)}（計測済み。この値をそのまま入れ、長さについての助言もこれに合わせる）。
+- scores.japanese: good＝一度で意味が通る話し言葉。fair＝通じるが、回りくどい、または不自然な箇所がある。poor＝聞き返さないと意味が取れない。
+助言
+- headline: 次の一回で直すことを一つだけ、一文で。できれば「〜を聞かれたら、最初に〜と言う」のように、いつ何をするかの形にする。前回の改善点が直っていれば、まずその事実を短く伝える。
 - good / improve: 回答の言葉を短く引いて、どこが良いか、どう変えるかを書く。一般論にしない。improve は重要な順に最大3つ。
 - phrases: 不自然な日本語や回りくどい言い方と、その言い換え。なければ空の配列。
 - improved: 同じ事実で組み立て直した回答例。結論から始め、目標時間に収める。本人の話し方を残し、新しい事実を足さない。
@@ -162,6 +166,7 @@ ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の�
 段階の目安: ${STAGE_GUIDE[kind]}
 - 1問目は自己紹介を求める。${planned >= 4 ? "最後の問いは候補者からの質問（逆質問）を促す。" : ""}
 - 直前の回答に曖昧な点、根拠のない主張、深掘りする価値のある判断があれば、その言葉を引いて追加質問をする（isFollowUp=true）。同じ話題の追加質問は2回まで。十分なら次の話題に移る。
+- 経験を尋ねるときは、意見や一般論ではなく「実際にあった場面」と、そこで本人が取った行動を聞く。仮の状況を尋ねるなら、この職務で起こりうる場面にする。
 - 残りの質問数で、この段階で確かめるべきことを広く確認できるように配分する。すでに聞いたことは繰り返さない。
 - 回答への評価や助言は言わない。一度に二つ以上聞かない。120字以内。`),
 
@@ -180,7 +185,7 @@ ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の�
 - toConfirm: この回答を本番で使う前に本人が確かめる事実。`),
 
   reviewResume: (state: State) => join(candidate(state),
-    `採用担当者と現場のエンジニアの両方の目で職務経歴書を確認し、書類選考の通過に効く指摘をしてください。
+    `採用担当者と、応募職種の現場の責任者の両方の目で職務経歴書を確認し、書類選考の通過に効く指摘をしてください。
 - overall: 30秒で読んだときに伝わる強みと、伝わりにくいこと。200字以内。
 - issues: 効果の大きい順に10件まで。issue は100字以内。次を必ず確認する: 今日の日付と照らした期限切れや古い記述、在籍期間や離職期間の説明、数値や規模の不足、本人の役割とチームの成果の区別、主張と根拠の対応、応募職種に対する焦点、冗長な箇所、表記ゆれや不自然な日本語。
 - suggestion は、そのまま使える差し替え文か、本人に確認する具体的な質問。事実を作らない。問題のない箇所を無理に指摘しない。`),

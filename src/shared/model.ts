@@ -163,6 +163,8 @@ export const Experience = z.object({
   reasoning: z.string().max(4_000).default(""),
   /** Open questions only the user can answer. Interviewers will ask these. */
   missing: lines,
+  /** The user has checked every fact on this card. Any later edit clears it. */
+  confirmed: z.boolean().default(false),
   updatedAt: at,
 });
 export type Experience = z.infer<typeof Experience>;
@@ -242,6 +244,10 @@ export const Turn = z.object({
   answer: z.string().max(10_000).default(""),
   /** Speaking time; 0 when typed. */
   seconds: z.number().min(0).max(3_600).default(0),
+  /** The notes were opened while answering, so this was not recalled from memory. */
+  peeked: z.boolean().default(false),
+  /** When it was answered, set by the server; empty in older records. */
+  at: at.default(""),
   feedback: Feedback.optional(),
 });
 export type Turn = z.infer<typeof Turn>;
@@ -323,7 +329,7 @@ export type AnswerDraft = z.infer<typeof AnswerDraft>;
 export const ProfileDraft = z.object({
   name: z.string().max(100),
   headline: z.string().max(400),
-  experiences: z.array(Experience.omit({ id: true, updatedAt: true })).max(12),
+  experiences: z.array(Experience.omit({ id: true, confirmed: true, updatedAt: true })).max(12),
 });
 export type ProfileDraft = z.infer<typeof ProfileDraft>;
 
@@ -387,7 +393,7 @@ export const Inputs = {
   interview: body(Interview.omit({ id: true, prep: true, debriefReport: true }).partial()),
   practice: body(Practice.pick({ mode: true, title: true, applicationId: true, interviewId: true, answerId: true, interviewKind: true, plannedTurns: true })),
   /** Adds a turn (question + answer), or fills the last unanswered mock question. */
-  turn: body(Turn.omit({ feedback: true })),
+  turn: body(Turn.omit({ feedback: true, at: true })),
   /** Confirmed intake. applicationId "" creates a new application. */
   intake: body(Intake.extend({ posting: z.string().max(60_000).default(""), url: z.string().max(2_000).default("") })),
 } as const;

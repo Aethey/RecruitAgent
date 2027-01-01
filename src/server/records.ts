@@ -1,7 +1,7 @@
 // Rules for changing the records, independent of HTTP and AI.
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import { CLOSED_REASONS, INTERVIEW_KINDS, Inputs, STAGES, type Application, type Interview, type Practice, type State } from "../shared/model.ts";
+import { CLOSED_REASONS, INTERVIEW_KINDS, Inputs, STAGES, type Application, type Experience, type Interview, type Practice, type State } from "../shared/model.ts";
 import { AppError } from "./errors.ts";
 
 export const newId = () => randomUUID();
@@ -24,6 +24,11 @@ export const findPractice = (state: State, id: string) => found(state.practices.
 export function sent<K extends keyof typeof Inputs>(name: K, body: unknown): z.output<(typeof Inputs)[K]> {
   const value = Inputs[name].parse(body) as Record<string, unknown>;
   return Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(body as object, key))) as z.output<(typeof Inputs)[K]>;
+}
+
+/** A card with an open question cannot be confirmed: the answer belongs on the card first. */
+export function checkConfirmed(card: Experience) {
+  if (card.confirmed && card.missing.length) throw new AppError(400, "未確認の点に答えてから、確認済みにしてください。");
 }
 
 export function addLog(app: Application, text: string) {

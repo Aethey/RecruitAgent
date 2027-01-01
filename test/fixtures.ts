@@ -157,7 +157,12 @@ export function demoState(): State {
       { id: "app-bank", company: "テスト銀行デジタル株式会社", role: "モバイルアプリエンジニア", stage: "closed", closedReason: "rejected", appliedOn: day(-40), log: [], createdAt: iso(-45), updatedAt: iso(-30) },
     ],
     practices: [
-      { id: "pra-why", mode: "single", title: "なぜ段階的な移行を選んだのですか。", answerId: "ans-why", turns: [{ question: "なぜ段階的な移行を選んだのですか。", answer: "もともとチームには二つのアプリがあって、いろいろ課題がありまして、それで画面ごとに切り替えることをやらせていただいておりました。", seconds: 96, feedback }, { question: "なぜ段階的な移行を選んだのですか。", answer: "リリースを止めないためです。画面ごとに切り替え、問題があれば戻せるようにしました。", seconds: 48, feedback: { ...feedback, headline: "結論が最初に来ました。次は、移行期間の負担にも一文触れましょう。", scores: { conclusion: "good", specificity: "fair", length: "good", japanese: "good" } } }], createdAt: iso(-4), updatedAt: iso(-4) },
+      { id: "pra-why", mode: "single", title: "なぜ段階的な移行を選んだのですか。", answerId: "ans-why", turns: [{ question: "なぜ段階的な移行を選んだのですか。", answer: "もともとチームには二つのアプリがあって、いろいろ課題がありまして、それで画面ごとに切り替えることをやらせていただいておりました。", seconds: 96, feedback, at: iso(-4) }, { question: "なぜ段階的な移行を選んだのですか。", answer: "リリースを止めないためです。画面ごとに切り替え、問題があれば戻せるようにしました。", seconds: 48, feedback: { ...feedback, headline: "結論が最初に来ました。次は、移行期間の負担にも一文触れましょう。", scores: { conclusion: "good", specificity: "fair", length: "good", japanese: "good" } }, at: iso(-1) }], createdAt: iso(-4), updatedAt: iso(-1) },
+      { id: "pra-intro", mode: "single", title: "自己紹介をお願いします。", answerId: "ans-intro", createdAt: iso(-12), updatedAt: iso(-3), turns: [[-12, 104, "poor", "poor"], [-9, 78, "good", "fair"], [-6, 66, "good", "good"], [-3, 58, "good", "good"]].map(([ago, seconds, conclusion, length]) => ({
+        question: "自己紹介をお願いします。", at: iso(ago as number), seconds: seconds as number,
+        answer: conclusion === "poor" ? "ええと、最初の会社に入ったのが2017年でして、そこから順番にお話ししますと、いろいろなアプリを担当してきました。" : "佐藤健です。止められないサービスを、止めずに作り替えることを軸に、約9年モバイル開発をしてきました。",
+        feedback: { ...feedback, scores: { conclusion: conclusion as "good", specificity: "good" as const, length: length as "good", japanese: "good" as const } },
+      })) },
       { id: "pra-mock", mode: "mock", title: "カジュアル面談の模擬", interviewKind: "casual", applicationId: "app-food", plannedTurns: 1, turns: [{ question: "自己紹介をお願いします。", answer: "佐藤です。約9年モバイル開発をしてきました。", seconds: 35 }], report: { ...mockReport, at: iso(-10) }, createdAt: iso(-10), updatedAt: iso(-10) },
     ],
   };

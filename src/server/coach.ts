@@ -4,6 +4,7 @@ import {
   AnswerDraft, DebriefReport, Feedback, Intake, InterviewPrep, JobAnalysis, JobDocuments, MockQuestion, MockReport, ProfileDraft, REPLY_PURPOSES, ReplyDraft, ResumeReview, TaskInputs,
   type Application, type Interview, type IntakeProposal, type Practice, type State, type TaskName, type TaskResults, type TaskView,
 } from "../shared/model.ts";
+import { lengthRating } from "../shared/learning.ts";
 import type { AI, Effort } from "./ai/types.ts";
 import { AppError } from "./errors.ts";
 import type { PostingReader } from "./posting.ts";
@@ -111,7 +112,8 @@ export class Coach {
       const previous = practice.turns.slice(0, turn).flatMap(t => t.feedback && t.question === item.question ? [t.feedback.headline] : []).slice(-3);
       const app = state.applications.find(a => a.id === practice.applicationId);
       return async signal => {
-        const result = await this.ask(state, Feedback, ask.feedback(state, item.question, item.answer, item.seconds, target, previous, app), "medium", signal);
+        const judged = await this.ask(state, Feedback, ask.feedback(state, item.question, item.answer, item.seconds, target, previous, app), "medium", signal);
+        const result = { ...judged, scores: { ...judged.scores, length: lengthRating(item.answer, item.seconds, target) } };
         await this.onPractice(practiceId, p => { if (p.turns[turn]) p.turns[turn].feedback = result; });
         return result;
       };
@@ -123,7 +125,7 @@ export class Coach {
       return async signal => {
         if (open) return { question: open.question };
         const { question } = await this.ask(state, MockQuestion, ask.mockNext(state, practice.interviewKind ?? interview?.kind ?? "first", practice.turns, practice.plannedTurns, app, interview), "low", signal);
-        await this.onPractice(practiceId, p => { p.turns.push({ question, answer: "", seconds: 0 }); });
+        await this.onPractice(practiceId, p => { p.turns.push({ question, answer: "", seconds: 0, peeked: false, at: "" }); });
         return { question };
       };
     },
@@ -159,7 +161,7 @@ export class Coach {
         await this.store.update(s => {
           s.profile.name ||= result.name; s.profile.headline ||= result.headline;
           const titles = new Set(s.experiences.map(e => e.title));
-          for (const e of result.experiences) if (!titles.has(e.title)) s.experiences.push({ ...e, id: newId(), updatedAt: timestamp() });
+          for (const e of result.experiences) if (!titles.has(e.title)) s.experiences.push({ ...e, id: newId(), confirmed: false, updatedAt: timestamp() });
         });
         return result;
       };

@@ -1,4 +1,3 @@
-import { loadEnvFile } from "node:process";
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +9,7 @@ export function assertNodeVersion(version = process.versions.node) {
 }
 export function loadConfig() {
   assertNodeVersion();
-  try { loadEnvFile(resolve(root, ".env")); }
+  try { process.loadEnvFile(resolve(root, ".env")); }
   catch (error) { if (error.code !== "ENOENT") throw new Error(".env を読み込めません。", { cause: error }); }
 }
 export function serverPort(value = process.env.PORT ?? "3000") {

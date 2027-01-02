@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { loadConfig, openBrowser, root, serverPort } from "../../scripts/runtime.mjs";
 import { CodexAI } from "./ai/codex.ts";
@@ -14,6 +15,13 @@ const app = createApp({ store, ai, publicDir: resolve(root, "public") });
 app.server.on("error", error => {
   console.error("code" in error && error.code === "EADDRINUSE" ? `ポート ${port} は使用中です。` : error);
   process.exit(1);
+});
+// Browsers may try ::1 first for "localhost". If another app has this port there, its page would open instead of ours.
+await new Promise<void>(done => {
+  const probe = createServer().once("error", error => {
+    if ("code" in error && error.code === "EADDRINUSE") { console.error(`ポート ${port} は使用中です。`); process.exit(1); }
+    done();
+  }).listen({ port, host: "::1", ipv6Only: true }, () => probe.close(() => done()));
 });
 app.server.listen(port, "127.0.0.1", () => {
   const url = `http://localhost:${port}`;

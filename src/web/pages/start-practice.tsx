@@ -1,15 +1,15 @@
 // #/practice/start?answer=… or ?q=…: finds or creates the practice, then replaces itself with it.
 import { useEffect, useState } from "preact/hooks";
-import type { State } from "../../shared/model.ts";
+import { MAX_ATTEMPTS, type State } from "../../shared/model.ts";
+import { practises } from "../../shared/learning.ts";
 import { api } from "../api.ts";
 import { replaceRoute } from "../route.ts";
 import { message, mutate, useAppState } from "../store.ts";
 import { ErrorText } from "../ui.tsx";
 
-const MAX_ATTEMPTS = 30;
 /** Attempts at the same question belong together, so progress is visible. */
-export function existingPractice(state: State, question: string, answerId: string) {
-  return state.practices.filter((p) => p.mode === "single" && p.turns.length < MAX_ATTEMPTS && (answerId ? p.answerId === answerId : p.title === question))
+function existingPractice(state: State, answer: { id: string; question: string }) {
+  return state.practices.filter((p) => p.turns.length < MAX_ATTEMPTS && practises(p, answer))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 export function StartPractice({ query }: { query: URLSearchParams }) {
@@ -21,8 +21,8 @@ export function StartPractice({ query }: { query: URLSearchParams }) {
     if (!question) { setError("質問が見つかりません。"); return; }
     const linked = answer ?? state.answers.find((a) => a.question === question);
     const open = (id: string) => replaceRoute(`#/practice/${encodeURIComponent(id)}`);
-    const found = existingPractice(state, question, linked?.id ?? "");
-    if (found) { open(found.id); return; }
+    const found = existingPractice(state, linked ?? { id: "", question });
+    if (found) { replaceRoute(`#/practice/${encodeURIComponent(found.id)}?recall=1`); return; }
     mutate(() => api.createPractice({
       mode: "single", title: question, plannedTurns: 1, answerId: linked?.id,
       applicationId: query.get("application") || undefined, interviewId: query.get("interview") || undefined,

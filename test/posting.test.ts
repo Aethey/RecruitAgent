@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { postingText, publicUrl } from "../src/server/posting.ts";
+import { followPage, postingText, publicUrl, type Page } from "../src/server/posting.ts";
 
 test("求人ページから本文と構造化データを取り出す", () => {
   const body = "モバイルアプリの設計と開発を担当します。".repeat(12);
@@ -13,4 +13,12 @@ test("社内や自分のパソコンのアドレスは読み込まない", () =>
   for (const url of ["http://localhost/", "http://127.0.0.1/", "http://10.0.0.1/", "http://192.168.1.1/", "http://169.254.169.254/", "http://[::1]/", "http://printer.local/", "http://2130706433/", "https://user:pass@example.com/", "https://example.com:8443/", "file:///etc/passwd"])
     assert.throws(() => publicUrl(url), /公開/, url);
   assert.equal(publicUrl("https://example.com/jobs/1#top").href, "https://example.com/jobs/1");
+});
+test("転送先も毎回確かめ、読めない転送先で止まらない", async () => {
+  const page = (redirect: string): Page => ({ redirect, data: Buffer.alloc(0), mime: "text/html", charset: "" });
+  const seen: string[] = [], to = (redirect: string) => followPage("https://example.com/job", async url => { seen.push(url.href); return page(redirect); });
+  await assert.rejects(to("http://169.254.169.254/latest"), /公開/);
+  await assert.rejects(to("https://"), /転送先/);
+  assert.equal(seen.length, 2, "社内のアドレスには接続しない");
+  await assert.rejects(to("/next"), /リダイレクトが多すぎます/);
 });

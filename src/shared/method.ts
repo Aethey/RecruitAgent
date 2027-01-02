@@ -24,13 +24,13 @@ export const METHOD: Principle[] = [
     source: { label: "Kluger・DeNisi（1996）", url: "https://cris.huji.ac.il/en/publications/the-effects-of-feedback-interventions-on-performance-a-historical/" },
   },
   {
-    title: "実際の場面で答える", how: "模擬面接では、実際にあった場面と自分の行動を聞きます。回答は毎回同じ基準で見ます。",
+    title: "実際の場面で答える", how: "模擬面接では、実際にあった場面と自分の行動を聞きます。回答は、練習でも模擬面接でも同じ基準で見ます。",
     why: "質問と評価の基準をそろえた面接は、入社後の仕事ぶりを予測しやすい選考方法とされています。その形に合わせて練習します。",
     limit: "すべての会社がこの形の面接をするわけではありません。",
     source: { label: "Sackett ほか（2023）", url: "https://www.cambridge.org/core/product/A20984B138319E3D432E643978BF026D/core-reader" },
   },
   {
-    title: "面接のあとまで続ける", how: "聞かれた質問を残し、詰まったものを次の練習に加えます。応募、練習、振り返りを一つにつなげます。",
+    title: "面接のあとまで続ける", how: "聞かれた質問を残すと、詰まったものが次の準備と模擬面接に反映されます。応募、練習、振り返りを一つにつなげます。",
     why: "求職支援の研究をまとめた分析では、伝え方などの技術と、目標や自信を支える働きかけの両方がある場合に、就職につながりやすいと報告されています。",
     limit: "人が行う支援の研究で、このアプリの効果を調べたものではありません。",
     source: { label: "Liu ほか（2014）", url: "https://research.monash.edu/en/publications/effectiveness-of-job-search-interventions-a-meta-analytic-review/" },

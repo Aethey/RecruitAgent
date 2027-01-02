@@ -7,6 +7,7 @@ import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
 import { loadAi, mutate, notify, quick, useAction, useAppState, useStore, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
+import { VoiceSettings } from "../voice-settings.tsx";
 import { ExperienceCards } from "./experience-cards.tsx";
 import { Advice, Choice, ErrorText, Mark, optionsOf, SaveBar, Section, SelectField, TextArea, TextField } from "../ui.tsx";
 
@@ -14,7 +15,7 @@ export function MePage({ query }: { query: URLSearchParams }) {
   return <>
     <ExperienceCards card={query.get("card") ?? ""} />
     <div class="page">
-      <ResumeSection /><ReviewSection /><ConditionsSection /><AiSection /><LanguageSection /><BackupSection />
+      <ResumeSection /><ReviewSection /><ConditionsSection /><AiSection /><LanguageSection /><Section title="面接官の声" note="練習と模擬面接で、質問を読み上げる声です。"><VoiceSettings /></Section><BackupSection />
     </div>
   </>;
 }
@@ -113,7 +114,7 @@ function BackupSection() {
     <Section title="バックアップ" note="データはこのMacに保存されています。">
       <div class="actions">
         <a class="button" href={api.backupUrl} download>バックアップを保存</a>
-        <input ref={picker} type="file" class="visually-hidden" tabIndex={-1} aria-label="バックアップのファイル" accept=".json,application/json" onChange={(e) => { setFile(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ""; }} />
+        <input ref={picker} type="file" class="visually-hidden" tabIndex={-1} aria-label="バックアップのファイル" accept=".gz,.json,application/gzip,application/json" onChange={(e) => { setFile(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ""; }} />
         {!file && <button type="button" class="quiet" onClick={() => picker.current?.click()}><Icon name="paste" size={18} />バックアップから復元</button>}
       </div>
       {file && <div class="confirm"><span>今のデータをすべて「{file.name}」の内容に置き換えます。</span><button type="button" class="danger" disabled={busy} onClick={() => void run(async () => { await mutate(() => api.restore(file)); setFile(null); notify("復元しました"); })}>{busy ? "復元しています" : "復元する"}</button><button type="button" class="quiet" onClick={() => setFile(null)}>やめる</button></div>}

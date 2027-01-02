@@ -4,7 +4,7 @@ import { extname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { z } from "zod";
-import { Answer, Application, Experience, Inputs, type State } from "../shared/model.ts";
+import { Answer, Application, Experience, Inputs, MAX_ATTEMPTS, type State } from "../shared/model.ts";
 import { Login } from "./ai/login.ts";
 import type { AI } from "./ai/types.ts";
 import { Coach } from "./coach.ts";
@@ -12,10 +12,10 @@ import { AppError, describe } from "./errors.ts";
 import { readPosting, type PostingReader } from "./posting.ts";
 import { addInterview, addLog, applyIntake, checkConfirmed, findApplication, findInterview, findPractice, localDay, moveStage, newId, sent, timestamp, withDebriefTime } from "./records.ts";
 import { resumeText } from "./resume.ts";
-import type { Store } from "./store.ts";
+import { Store } from "./store.ts";
 import { Tasks } from "./tasks.ts";
 
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const MAX_JSON = 1_000_000, MAX_FILE = 50_000_000;
 
@@ -141,9 +141,10 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
         const practice = findPractice(s, id), open = practice.turns.find(t => !t.answer);
         if (practice.mode === "mock") {
           if (!open) throw new AppError(409, "回答する質問がありません。");
+          if (value.question !== open.question) throw new AppError(409, "この面接は別の画面で進んでいます。ページを読み直してください。");
           Object.assign(open, { answer: value.answer, seconds: value.seconds, at: timestamp() });
         } else {
-          if (practice.turns.length >= 30) throw new AppError(409, "この練習は30回に達しました。新しい練習を始めてください。");
+          if (practice.turns.length >= MAX_ATTEMPTS) throw new AppError(409, `この練習は${MAX_ATTEMPTS}回に達しました。新しい練習を始めてください。`);
           practice.turns.push({ ...value, at: timestamp() });
         }
         practice.updatedAt = timestamp();
@@ -169,7 +170,10 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
       let value: unknown;
       try { value = JSON.parse((file[0] === 0x1f ? await promisify(gunzip)(file, { maxOutputLength: 200_000_000 }) : file).toString("utf8")); }
       catch { throw new AppError(400, "バックアップを読み取れません。"); }
-      await store.replace(value);
+      const state = Store.check(value);
+      // Work on the old records must not finish into the restored ones.
+      await tasks.stop();
+      await store.replace(state);
       return { state: store.snapshot() };
     }],
   ];

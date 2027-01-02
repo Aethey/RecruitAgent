@@ -1,12 +1,11 @@
 // What the practice records say, in words first: today's short set, how well each answer has stayed, and what has changed.
 import { useState } from "preact/hooks";
 import { type Answer } from "../shared/model.ts";
-import { DAILY_QUESTIONS, DIMENSIONS, memoryOf, practicePlan, progressOf, SETTLED, type Attempt, type Memory, type PlanItem } from "../shared/learning.ts";
+import { DAILY_QUESTIONS, DIMENSIONS, memoryOf, mockResults, practicePlan, progressOf, SETTLED, type Attempt, type Dimension, type Memory, type MockResult, type PlanItem } from "../shared/learning.ts";
 import { daysFrom, duration, formatDate, localDay } from "./dates.ts";
 import { Icon } from "./icons.tsx";
-import { canRead, readAloud } from "./speech.ts";
 import { useAppState, useNow } from "./store.ts";
-import { Prose } from "./ui.tsx";
+import { Prose, ReadButton } from "./ui.tsx";
 
 const short = (date: Date) => formatDate(localDay(date));
 export const practiceHref = (answer: Answer) => `#/practice/start?answer=${encodeURIComponent(answer.id)}`;
@@ -60,7 +59,7 @@ export function MemoryNote({ answer }: { answer: Answer }) {
   const state = useAppState(), now = useNow();
   if (answer.category === "reverse") return null;
   const m = memoryOf(answer, state, now), left = SETTLED - m.streak;
-  return <div class="memory-note"><MemoryMark memory={m} /><p class="note">{m.status === "new" ? "一度答えると、次に練習する日が決まります。" : m.status === "settled" ? `別の日に${m.streak}回続けて、見ないで答えられています。` : `別の日にあと${left}回、見ないでうまく答えられたら定着です。`}</p></div>;
+  return <div class="memory-note"><MemoryMark memory={m} /><p class="note">{m.status === "new" ? "一度答えると、次に練習する日が決まります。" : m.status === "settled" ? "別の日に何度も、見ないで答えられています。" : `別の日にあと${left}回、見ないでうまく答えられたら定着です。`}</p></div>;
 }
 
 // ───────────── What has changed ─────────────
@@ -73,9 +72,25 @@ function Words({ label, attempt, longest }: { label: string; attempt: Attempt; l
       <p class="then-time">{turn.seconds ? duration(turn.seconds) : "文字で入力"}</p>
       {turn.seconds > 0 && <span class="then-line" aria-hidden="true"><i style={{ width: `${turn.seconds / longest * 100}%` }} /></span>}
       <Prose text={turn.answer} lang="ja" />
-      {canRead && <button type="button" class="quiet" onClick={() => void readAloud(turn.answer)}><Icon name="speaker" size={18} />読み上げて聞く</button>}
+      <ReadButton text={turn.answer} label="読み上げて聞く" />
     </div>
   );
+}
+/** Questions differ from one mock interview to the next, so the counts are given as they are, without a score. */
+function Mocks({ results }: { results: MockResult[] }) {
+  const first = results[0], latest = results.at(-1)!;
+  if (!first) return null;
+  return <div>
+    <h3>模擬面接<span class="note">AIの評価。「よい」だった回答の数</span></h3>
+    {results.length === 1 ? <p>もう一度模擬面接をすると、{short(first.at)}の結果と比べられます。</p> : <>
+      <p class="note">質問は毎回違うので、目安として見てください。</p>
+      <ul class="dimensions">{(Object.keys(DIMENSIONS) as Dimension[]).map((key) => <li key={key}>
+        <strong>{DIMENSIONS[key]}</strong>
+        <span>{short(first.at)} {first.good[key]} / {first.answers}問 → {short(latest.at)} {latest.good[key]} / {latest.answers}問</span>
+        <span class="dimension-lines" aria-hidden="true"><i style={{ width: `${first.good[key] / first.answers * 100}%` }} /><i style={{ width: `${latest.good[key] / latest.answers * 100}%` }} /></span>
+      </li>)}</ul>
+    </>}
+  </div>;
 }
 export function Progress() {
   const state = useAppState(), now = useNow();
@@ -83,8 +98,8 @@ export function Progress() {
   const { next } = usePlan();
   const [chosen, setChosen] = useState("");
   const shown = comparisons.find((c) => c.answer.id === chosen) ?? comparisons[0];
-  const all = counts.new + counts.learning + counts.settled;
-  if (!all) return null;
+  const all = counts.new + counts.learning + counts.settled, mocks = mockResults(state.practices);
+  if (!all) return mocks.length ? <section class="progress-page" id="progress" aria-labelledby="progress-title"><h2 id="progress-title" class="display">はじめと、いま</h2><div class="progress-facts"><Mocks results={mocks} /></div></section> : null;
   return (
     <section class="progress-page" id="progress" aria-labelledby="progress-title">
       <h2 id="progress-title" class="display">はじめと、いま</h2>
@@ -105,6 +120,7 @@ export function Progress() {
             <span class="dimension-lines" aria-hidden="true"><i style={{ width: `${d.before / comparisons.length * 100}%` }} /><i style={{ width: `${d.now / comparisons.length * 100}%` }} /></span>
           </li>)}</ul>
         </div>}
+        <Mocks results={mocks} />
         <div>
           <h3>覚え具合<span class="note">別の日に3回、見ないで答えられたら定着</span></h3>
           <dl class="counts">{(["new", "learning", "settled"] as const).map((key) => <div key={key} class={key}><dt>{STATUS[key]}</dt><dd>{counts[key]}<span>問</span></dd></div>)}</dl>

@@ -1,10 +1,10 @@
 // Runs the AI tasks: builds the request, checks the answer, saves what should be kept.
 import { z } from "zod";
 import {
-  AnswerDraft, DebriefReport, Feedback, Intake, InterviewPrep, JobAnalysis, JobDocuments, MockQuestion, MockReport, ProfileDraft, REPLY_PURPOSES, ReplyDraft, ResumeReview, TaskInputs,
+  Answer, AnswerDraft, DebriefReport, Feedback, Intake, InterviewPrep, JobAnalysis, JobDocuments, MockQuestion, MockReport, ProfileDraft, REPLY_PURPOSES, ReplyDraft, ResumeReview, TaskInputs,
   type Application, type Interview, type IntakeProposal, type Practice, type State, type TaskName, type TaskResults, type TaskView,
 } from "../shared/model.ts";
-import { lengthRating } from "../shared/learning.ts";
+import { lengthRating, MOCK_SECONDS, practises, STARTER_QUESTIONS } from "../shared/learning.ts";
 import type { AI, Effort } from "./ai/types.ts";
 import { AppError } from "./errors.ts";
 import type { PostingReader } from "./posting.ts";
@@ -33,6 +33,17 @@ export async function askJson<T extends z.ZodType>(ai: AI, schema: T, request: {
 
 const date = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
 const dateTime = (value: string) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(value.slice(0, 16)) ? value.slice(0, 16) : "";
+/** A result made from text that has been replaced since would look current but be wrong. */
+function unchanged(now: string, then: string) {
+  if (now !== then) throw new AppError(409, "作成中に元の文章が変わりました。もう一度お試しください。");
+}
+/** Stops waiting at once; what was being read is dropped when it arrives. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    work.then(resolve, reject);
+  });
+}
 const answered = (practice: Practice) => practice.turns.filter(t => t.answer);
 
 export class Coach {
@@ -55,14 +66,14 @@ export class Coach {
       const trimmed = text.trim(), url = /https?:\/\/[^\s<>"'）)」]+/.exec(trimmed)?.[0] ?? "";
       // A link with at most a short note is a page to read; a mail that contains links is not.
       const onlyLink = !!url && trimmed.replace(url, "").trim().length < 80;
-      const content = onlyLink ? `${trimmed}\n\n${await this.readPosting(url)}` : trimmed;
+      const content = onlyLink ? `${trimmed}\n\n${await untilAborted(this.readPosting(url), signal)}` : trimmed;
       signal.throwIfAborted();
       const open = state.applications.map(({ id, company, role, stage }) => ({ id, company, role, stage }));
       const result = await this.ask(state, Intake, ask.intake(content, onlyLink ? url : "", open), "low", signal);
       const known = open.some(a => a.id === result.applicationId);
       return {
         ...result, applicationId: known ? result.applicationId : "",
-        interview: result.interview && { ...result.interview, at: dateTime(result.interview.at), minutes: Math.min(600, Math.max(5, Math.round(result.interview.minutes) || 60)) },
+        interview: result.interview && { ...result.interview, at: dateTime(result.interview.at), minutes: result.interview.minutes > 0 ? Math.min(600, Math.max(5, Math.round(result.interview.minutes))) : 0 },
         nextAction: { text: result.nextAction.text, due: date(result.nextAction.due) },
         posting: content, url: onlyLink ? url : "",
       } satisfies IntakeProposal;
@@ -71,7 +82,7 @@ export class Coach {
       const app = this.withPosting(state, applicationId);
       return async signal => {
         const result = await this.ask(state, JobAnalysis, ask.analyze(state, app), "medium", signal);
-        await this.onApplication(applicationId, a => { a.analysis = { ...result, at: timestamp() }; });
+        await this.onApplication(applicationId, a => { unchanged(a.posting, app.posting); a.analysis = { ...result, at: timestamp() }; });
         return result;
       };
     },
@@ -79,7 +90,7 @@ export class Coach {
       const app = this.withPosting(state, applicationId);
       return async signal => {
         const result = await this.ask(state, JobDocuments, ask.documents(state, app, request), "medium", signal);
-        await this.onApplication(applicationId, a => { a.documents = { ...result, at: timestamp() }; });
+        await this.onApplication(applicationId, a => { unchanged(a.posting, app.posting); a.documents = { ...result, at: timestamp() }; });
         return result;
       };
     },
@@ -108,7 +119,7 @@ export class Coach {
     feedback: ({ practiceId, turn }, state) => {
       const practice = findPractice(state, practiceId), item = practice.turns[turn];
       if (!item?.answer) throw new AppError(400, "先に回答してください。");
-      const target = state.answers.find(a => a.id === practice.answerId)?.targetSeconds ?? 60;
+      const target = state.answers.find(a => practises(practice, a))?.targetSeconds ?? 60;
       const previous = practice.turns.slice(0, turn).flatMap(t => t.feedback && t.question === item.question ? [t.feedback.headline] : []).slice(-3);
       const app = state.applications.find(a => a.id === practice.applicationId);
       return async signal => {
@@ -134,9 +145,11 @@ export class Coach {
       if (!turns.length) throw new AppError(400, "回答した質問がありません。");
       return async signal => {
         const result = await this.ask(state, MockReport, ask.mockReport(state, practice.interviewKind ?? interview?.kind ?? "first", turns, app), "medium", signal);
+        const rated = result.turns.slice(0, turns.length).map((t, i) => t.scores ? { ...t, scores: { ...t.scores, length: lengthRating(turns[i].answer, turns[i].seconds, MOCK_SECONDS) } } : t);
+        const report = { ...result, turns: rated };
         // Comments are shown next to their question, so drop an unanswered last one.
-        await this.onPractice(practiceId, p => { p.turns = answered(p); p.report = { ...result, turns: result.turns.slice(0, turns.length), at: timestamp() }; });
-        return result;
+        await this.onPractice(practiceId, p => { p.turns = answered(p); p.report = { ...report, at: timestamp() }; });
+        return report;
       };
     },
     draftAnswer: ({ question, applicationId, notes }, state) => {
@@ -149,7 +162,7 @@ export class Coach {
       return async signal => {
         const result = await this.ask(state, ResumeReview, ask.reviewResume(state), "high", signal);
         signal.throwIfAborted();
-        await this.store.update(s => { s.profile.review = { ...result, at: timestamp(), resolved: [] }; });
+        await this.store.update(s => { unchanged(s.profile.resumeText, state.profile.resumeText); s.profile.review = { ...result, at: timestamp(), resolved: [] }; });
         return result;
       };
     },
@@ -159,9 +172,12 @@ export class Coach {
         const result = await this.ask(state, ProfileDraft, ask.importResume(state), "medium", signal);
         signal.throwIfAborted();
         await this.store.update(s => {
+          unchanged(s.profile.resumeText, state.profile.resumeText);
           s.profile.name ||= result.name; s.profile.headline ||= result.headline;
           const titles = new Set(s.experiences.map(e => e.title));
           for (const e of result.experiences) if (!titles.has(e.title)) s.experiences.push({ ...e, id: newId(), confirmed: false, updatedAt: timestamp() });
+          // Without questions there is nothing to practise, so a new answer book starts with the usual ones.
+          if (!s.answers.length) for (const starter of STARTER_QUESTIONS) s.answers.push(Answer.parse({ ...starter, id: newId(), updatedAt: timestamp() }));
         });
         return result;
       };

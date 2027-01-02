@@ -5,7 +5,7 @@ import { api } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { MemoryMark } from "../learning.tsx";
 import { go } from "../route.ts";
-import { quick, useAppState, useNow, useTask } from "../store.ts";
+import { useOnce, useAppState, useNow, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
 import { Choice, Empty, Mark, TextField } from "../ui.tsx";
 import { AnswerEditor } from "./answer-editor.tsx";
@@ -40,10 +40,11 @@ function AnswerList({ answers, id }: { answers: Answer[]; id: string }) {
   const [filter, setFilter] = useState<"all" | "draft">("all");
   const [question, setQuestion] = useState("");
   const [adding, setAdding] = useState(false);
+  const { busy, once } = useOnce();
   const state = useAppState(), now = useNow();
   const shown = answers.filter((a) => filter === "all" || a.status === "draft" || a.id === id);
   const add = async () => {
-    const result = await quick(() => api.createAnswer({ question: question.trim() }), "追加しました");
+    const result = await once(() => api.createAnswer({ question: question.trim() }), "追加しました");
     if (!result) return;
     setQuestion(""); setAdding(false);
     go(`#/answers/${encodeURIComponent(result.id ?? result.state.answers.at(-1)!.id)}`);
@@ -53,8 +54,8 @@ function AnswerList({ answers, id }: { answers: Answer[]; id: string }) {
       {answers.length > 0 && <Choice legend="表示" hideLegend value={filter} onValue={setFilter} options={[{ value: "all", label: "すべて" }, { value: "draft", label: `下書き ${answers.filter((a) => a.status === "draft").length}` }]} />}
       <button type="button" class="quiet" aria-expanded={adding} onClick={() => setAdding(!adding)}><Icon name="plus" size={18} />質問を追加</button>
     </div>
-    {(adding || answers.length === 0) && <form class="with-button" onSubmit={(e) => { e.preventDefault(); if (question.trim()) void add(); }}><TextField label="質問" maxLength={400} placeholder="例：転職を考えた理由を教えてください" value={question} onValue={setQuestion} /><button type="submit" disabled={!question.trim()}>追加</button></form>}
-    {answers.length === 0 && <p class="muted">よく聞かれる質問を入れておくと、毎日1問ずつ練習できます。</p>}
+    {(adding || answers.length === 0) && <form class="with-button" onSubmit={(e) => { e.preventDefault(); if (question.trim()) void add(); }}><TextField label="質問" maxLength={400} placeholder="例：転職を考えた理由を教えてください" value={question} onValue={setQuestion} /><button type="submit" disabled={busy || !question.trim()}>追加</button></form>}
+    {answers.length === 0 && <p class="muted">よく聞かれる質問を入れておくと、毎日少しずつ練習できます。</p>}
     {(Object.keys(ANSWER_CATEGORIES) as AnswerCategory[]).map((category) => {
       const rows = shown.filter((a) => a.category === category);
       return rows.length > 0 && <section key={category}><h2>{ANSWER_CATEGORIES[category]}</h2><ul>{rows.map((a) => <li key={a.id}><a href={`#/answers/${encodeURIComponent(a.id)}`} aria-current={a.id === id ? "true" : undefined}><span>{a.question}</span><span class="row-marks">{a.category !== "reverse" && <MemoryMark memory={memoryOf(a, state, now)} />}{a.status === "ready" ? <Mark name="check" tone="good" label="準備済み" /> : <span class="muted">下書き</span>}</span></a></li>)}</ul></section>;
@@ -64,12 +65,13 @@ function AnswerList({ answers, id }: { answers: Answer[]; id: string }) {
 function ExperienceList({ experiences, id }: { experiences: Experience[]; id: string }) {
   const { profile } = useAppState();
   const task = useTask("importResume", {});
+  const { busy, once } = useOnce();
   const add = async () => {
-    const result = await quick(() => api.createExperience({ title: "新しい経験" }));
+    const result = await once(() => api.createExperience({ title: "新しい経験" }));
     if (result) go(`#/answers/experiences/${encodeURIComponent(result.id ?? result.state.experiences.at(-1)!.id)}`);
   };
   return <>
-    <div class="master-tools"><button type="button" class="quiet" onClick={() => void add()}><Icon name="plus" size={18} />経験を追加</button></div>
+    <div class="master-tools"><button type="button" class="quiet" disabled={busy} onClick={() => void add()}><Icon name="plus" size={18} />経験を追加</button></div>
     <TaskStatus entry={task} />
     {experiences.length === 0 && task?.status !== "running" && <Empty>
       <p>回答や書類のもとになる、具体的な経験をためておく場所です。</p>

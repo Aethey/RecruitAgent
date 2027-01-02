@@ -47,5 +47,6 @@ export class Tasks {
     entry.controller.abort(); await entry.finished;
     return entry.view;
   }
+  /** Ends everything that is running, and waits until nothing can be saved any more. */
   async stop() { for (const e of this.entries) e.controller.abort(); await Promise.all(this.entries.map(e => e.finished)); }
 }

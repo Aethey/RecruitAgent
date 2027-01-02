@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { CaptureDialog, ManualDialog } from "./capture.tsx";
 import { ConnectDialog } from "./connect.tsx";
+import { VoiceDialog } from "./voice-settings.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { AnswersPage } from "./pages/answers-page.tsx";
 import { ApplicationPage } from "./pages/application-page.tsx";
@@ -25,7 +26,7 @@ const PLACES: { href: string; label: string; icon: IconName; match: string }[] =
 function page({ parts: [place, id, tab, sub], query }: Route) {
   if (!place) return <TodayPage />;
   if (place === "applications") return id ? <ApplicationPage key={id} id={id} tab={tab ?? ""} sub={sub ?? ""} query={query} /> : <ApplicationsPage />;
-  if (place === "practice") return id === "method" ? <MethodPage /> : id === "start" ? <StartPractice key={query.toString()} query={query} /> : id ? <PracticeSession key={id} id={id} /> : <PracticePage key={query.toString()} query={query} />;
+  if (place === "practice") return id === "method" ? <MethodPage /> : id === "start" ? <StartPractice key={query.toString()} query={query} /> : id ? <PracticeSession key={id} id={id} recall={query.has("recall")} /> : <PracticePage key={query.toString()} query={query} />;
   if (place === "answers") return id === "experiences" ? <AnswersPage tab="experiences" id={tab ?? ""} /> : <AnswersPage tab="answers" id={id ?? ""} />;
   if (place === "me") return <MePage query={query} />;
   return <div class="page"><h1>ページが見つかりません</h1><p><a href="#/">今日へ戻る</a></p></div>;
@@ -87,6 +88,7 @@ export function App() {
     {loaded && store.dialog === "capture" && <CaptureDialog />}
     {loaded && store.dialog === "manual" && <ManualDialog />}
     {loaded && store.dialog === "connect" && <ConnectDialog />}
+    {loaded && store.dialog === "voice" && <VoiceDialog />}
     <div class="toast-area" role="status" aria-live="polite">{store.toast && <p class={`toast ${store.toast.tone}`}>{store.toast.text}</p>}</div>
   </>;
 }

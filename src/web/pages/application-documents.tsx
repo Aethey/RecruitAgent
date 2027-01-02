@@ -27,7 +27,7 @@ export function DocumentsTab({ application: a }: { application: Application }) {
   return <>
     <TaskStatus entry={task} />
     <ToConfirm items={docs.toConfirm} scope={`documents:${a.id}:${docs.at}`} />
-    <Editor key={docs.at} application={a} />
+    <Editor key={docs.at} application={a} locked={running} />
     {docs.resumeEdits.length > 0 && <Section title="職務経歴書の直し方" note="この応募に送る版だけに反映してください。">
       <ol class="edits">{docs.resumeEdits.map((edit, i) => <li key={i}>
         <h3>{edit.section}</h3>
@@ -44,13 +44,13 @@ export function DocumentsTab({ application: a }: { application: Application }) {
     </Section>
   </>;
 }
-function Editor({ application: a }: { application: Application }) {
+function Editor({ application: a, locked }: { application: Application; /** New texts are being written and will replace these. */ locked: boolean }) {
   const docs = a.documents!;
   const draft = useDraft<Texts>(`documents:${a.id}:${docs.at}`, { motivation: docs.motivation, summary: docs.summary, message: docs.message });
   const save = (changed: Partial<Texts>) => mutate(() => api.saveApplication(a.id, { documents: { ...docs, ...changed } }));
   return <>
     {(Object.keys(TEXTS) as (keyof Texts)[]).map((name) => <Section key={name} title={TEXTS[name]} note={`${draft.value[name].length}文字`} actions={<CopyButton text={draft.value[name]} />}>
-      <div class="bare-label"><TextArea label={TEXTS[name]} rows={name === "message" ? 5 : 7} maxLength={name === "message" ? 3_000 : 4_000} value={draft.value[name]} onValue={(text) => draft.patch({ [name]: text })} /></div>
+      <div class="bare-label"><TextArea label={TEXTS[name]} rows={name === "message" ? 5 : 7} maxLength={name === "message" ? 3_000 : 4_000} readOnly={locked} value={draft.value[name]} onValue={(text) => draft.patch({ [name]: text })} /></div>
     </Section>)}
     <SaveBar draft={draft} save={save} />
   </>;

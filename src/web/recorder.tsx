@@ -1,6 +1,7 @@
 // One answer, spoken or typed. Both ways end in the same editable text.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { clock, duration, speakingSeconds } from "./dates.ts";
+import { speakingSeconds } from "../shared/learning.ts";
+import { clock, duration } from "./dates.ts";
 import { readLocal, writeLocal } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
 import { allowRemote, AnswerRecorder, installLocalSpeech, remoteAllowed, speechSupport, stopReading, type SpeechSupport } from "./speech.ts";
@@ -42,6 +43,8 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   const [error, setError] = useState("");
   const recorder = useRef<AnswerRecorder | null>(null);
   const url = useRef("");
+  /** Changes whenever a start that is still waiting must not go on. */
+  const attempt = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   useEffect(() => { const box = transcript.current; if (box) box.scrollTop = box.scrollHeight; }, [live]);
@@ -51,7 +54,7 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
 
   useEffect(() => { void speechSupport().then(setSupport); }, []);
   useEffect(() => {
-    const release = () => { recorder.current?.dispose(); recorder.current = null; };
+    const release = () => { attempt.current++; recorder.current?.dispose(); recorder.current = null; };
     addEventListener("pagehide", release);
     return () => { removeEventListener("pagehide", release); release(); if (url.current) URL.revokeObjectURL(url.current); };
   }, []);
@@ -64,11 +67,11 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   const canSpeak = support !== null && support !== "none";
   const speakMode = canSpeak && !typing;
   const choose = (next: boolean) => {
-    recorder.current?.dispose(); recorder.current = null; // also while the browser is still asking for the microphone
+    attempt.current++; recorder.current?.dispose(); recorder.current = null; // also while the browser is still asking for the microphone
     setTyping(next); writeLocal("answer-by-typing", next); setError(""); setPhase("idle");
   };
 
-  const finish = async () => {
+  const finish = async (problem = "") => {
     const current = recorder.current;
     if (!current) return;
     setPhase("stopping");
@@ -76,10 +79,12 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
     recorder.current = null;
     setPhase("idle");
     onRecording?.(false);
-    setAnswer({ text: result.text.trim(), seconds: Math.round(result.seconds) });
+    // A retake that heard nothing leaves the earlier answer as it was.
+    if (result.text.trim()) setAnswer({ text: result.text.trim(), seconds: Math.round(result.seconds) });
     setOpening(result.opening.trim());
     setAudio(result.audioUrl);
-    if (!result.text.trim()) setError("声を聞き取れませんでした。マイクを確認してもう一度話すか、文字で入力してください。");
+    if (problem) setError(problem);
+    else if (!result.text.trim()) setError("声を聞き取れませんでした。マイクを確認してもう一度話すか、文字で入力してください。");
     else setTimeout(() => textRef.current?.focus({ preventScroll: true }));
   };
   const record = async (local: boolean) => {
@@ -88,9 +93,14 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
     samples.current = []; setHeard(0);
     setPhase("starting");
     const next = new AnswerRecorder({
-      onText: (settled, interim) => setLive({ settled, interim }),
+      onText: (settled, interim) => {
+        setLive({ settled, interim });
+        // Kept while speaking, so leaving the page does not lose what was said.
+        const text = (settled + interim).trim();
+        if (text) writeLocal(storageKey, { text, seconds: Math.round(next.seconds) } satisfies Saved);
+      },
       onLevel: (level) => { samples.current.push([next.seconds, level]); setHeard(samples.current.length); },
-      onFail: (text) => { setError(text); void finish(); },
+      onFail: (text) => void finish(text),
     }, local);
     recorder.current = next;
     try {
@@ -107,7 +117,9 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   };
   const install = async () => {
     setPhase("starting");
-    if (await installLocalSpeech()) { setSupport("local"); void record(true); }
+    const mine = ++attempt.current, installed = await installLocalSpeech();
+    if (mine !== attempt.current) return;
+    if (installed) { setSupport("local"); void record(true); }
     else { setPhase("consent"); setSupport("remote"); setError("音声認識を追加できませんでした。"); }
   };
   const send = async () => {
@@ -176,7 +188,7 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
           {canSpeak && !(speakMode && hasText) && <button type="button" class="quiet" disabled={phase === "sending"} onClick={() => choose(speakMode)}><Icon name={speakMode ? "keyboard" : "practice"} size={18} />{speakMode ? "文字で入力する" : "声で答える"}</button>}
         </div>}
         {phase !== "consent" && support !== null && <div class="recorder-main">
-          {recording ? <button type="button" class="primary big stop" disabled={phase === "stopping"} onClick={finish}><Icon name="stop" />{phase === "stopping" ? "文字にしています" : "話し終える"}</button>
+          {recording ? <button type="button" class="primary big stop" disabled={phase === "stopping"} onClick={() => void finish()}><Icon name="stop" />{phase === "stopping" ? "文字にしています" : "話し終える"}</button>
             : hasText || !speakMode ? <button type="button" class="primary big" disabled={phase !== "idle" || !hasText} onClick={send}>{phase === "sending" ? "送っています" : submitLabel}</button>
             : <button type="button" class="primary big" disabled={phase !== "idle"} onClick={begin}><Icon name="practice" />{phase === "starting" ? "マイクを準備しています" : "話し始める"}</button>}
         </div>}

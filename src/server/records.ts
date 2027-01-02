@@ -1,7 +1,7 @@
 // Rules for changing the records, independent of HTTP and AI.
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import { CLOSED_REASONS, INTERVIEW_KINDS, Inputs, STAGES, type Application, type Experience, type Interview, type Practice, type State } from "../shared/model.ts";
+import { CLOSED_REASONS, INTERVIEW_KINDS, Inputs, MAX_NOTES, STAGES, type Application, type Experience, type Interview, type State } from "../shared/model.ts";
 import { AppError } from "./errors.ts";
 
 export const newId = () => randomUUID();
@@ -59,6 +59,14 @@ export function withDebriefTime<T extends z.output<typeof Inputs.interview>>(inp
   return input.debrief ? { ...input, debrief: { ...input.debrief, at: timestamp() } } : input;
 }
 
+/** Adds received text below the notes. What is already there is never cut; only the new text is. */
+function addNote(notes: string, heading: string, text: string): string {
+  const before = `${notes}${notes ? "\n\n" : ""}${heading}`, cut = "\n（長いため以下省略）", room = MAX_NOTES - before.length;
+  if (text.length <= room) return before + text;
+  if (room < 500) throw new AppError(400, "この応募先のメモがいっぱいです。古いメモを整理してから、もう一度登録してください。");
+  return before + text.slice(0, room - cut.length) + cut;
+}
+
 export function applyIntake(state: State, input: z.output<typeof Inputs.intake>): string {
   const isPosting = input.kind !== "message", now = timestamp();
   let app: Application;
@@ -75,15 +83,15 @@ export function applyIntake(state: State, input: z.output<typeof Inputs.intake>)
   app.role ||= input.role; app.channel ||= input.channel; app.salary ||= input.salary; app.location ||= input.location; app.url ||= input.url;
   if (input.posting) {
     if (isPosting && !app.posting) app.posting = input.posting;
-    else app.notes = `${app.notes}${app.notes ? "\n\n" : ""}【${localDay()} ${input.summary || "受信"}】\n${input.posting}`.slice(-20_000);
+    else app.notes = addNote(app.notes, `【${localDay()} ${input.summary || "受信"}】\n`, input.posting);
   }
   if (input.stage && input.stage !== app.stage) moveStage(app, input.stage, input.closedReason || undefined);
   if (input.interview) {
     const { kind, at, minutes, place, people } = input.interview;
     // A later mail about the same interview completes it instead of adding another.
     const planned = app.interviews.find(i => i.kind === kind && i.status === "planned");
-    if (planned) Object.assign(planned, { at: at || planned.at, minutes, place: place || planned.place, people: people || planned.people });
-    else addInterview(app, { kind, at, minutes, place, people });
+    if (planned) Object.assign(planned, { at: at || planned.at, minutes: minutes || planned.minutes, place: place || planned.place, people: people || planned.people });
+    else addInterview(app, { kind, at, minutes: minutes || 60, place, people });
   }
   if (input.nextAction.text && app.stage !== "closed") app.nextAction = input.nextAction;
   app.updatedAt = now;

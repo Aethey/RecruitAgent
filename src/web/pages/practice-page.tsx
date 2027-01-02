@@ -64,7 +64,8 @@ function Mock({ preset }: { preset: string }) {
   const state = useAppState();
   const now = useNow();
   const { busy, error, run } = useAction();
-  const upcoming = state.applications.filter((a) => a.stage !== "closed").flatMap((a) => a.interviews.filter((i) => isUpcoming(i, now)).map((i) => ({ a, i, value: `interview:${i.id}` }))).sort((x, y) => (x.i.at || "9").localeCompare(y.i.at || "9"));
+  // An interview asked for by name is offered even when it is over, so practising again stays with the same company.
+  const upcoming = state.applications.flatMap((a) => a.interviews.filter((i) => i.id === preset || a.stage !== "closed" && isUpcoming(i, now)).map((i) => ({ a, i, value: `interview:${i.id}` }))).sort((x, y) => (x.i.at || "9").localeCompare(y.i.at || "9"));
   const others = state.applications.filter((a) => a.stage !== "closed" && !upcoming.some((u) => u.a.id === a.id)).map((a) => ({ a, value: `application:${a.id}` }));
   const [target, setTarget] = useState(upcoming.some((u) => u.i.id === preset) ? `interview:${preset}` : upcoming[0]?.value ?? "");
   const [kind, setKind] = useState<InterviewKind>("first");

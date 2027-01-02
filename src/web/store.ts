@@ -1,7 +1,7 @@
 // Server state, AI status and running tasks, in one place shared by every page.
-import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import type { AiStatus, State, TaskInput, TaskName, TaskResults, TaskView } from "../shared/model.ts";
-import { api, ApiError, runTask, type Mutation } from "./api.ts";
+import { api, ApiError, type Mutation } from "./api.ts";
 
 export type TaskEntry<K extends TaskName = TaskName> = {
   key: string; name: K; input: TaskInput<K>; id?: string; startedAt: number;
@@ -11,7 +11,7 @@ type Store = {
   state: State | null; loadError: string; ai: AiStatus | null;
   tasks: Record<string, TaskEntry>;
   toast: { text: string; tone: "info" | "error"; id: number } | null;
-  dialog: "capture" | "manual" | "connect" | null;
+  dialog: "capture" | "manual" | "connect" | "voice" | null;
 };
 let store: Store = { state: null, loadError: "", ai: null, tasks: {}, toast: null, dialog: null };
 const listeners = new Set<() => void>();
@@ -117,16 +117,13 @@ export async function startTask<K extends TaskName>(name: K, input: TaskInput<K>
   if (store.tasks[key]?.status === "running") return undefined;
   const startedAt = Date.now();
   set({ tasks: { ...store.tasks, [key]: { key, name, input: input as never, startedAt, status: "running" } } });
-  let id = "";
-  const work = runTask(name, input, () => undefined, (task) => {
-    id = task.id;
-    setTask(key, { id });
-    if (store.tasks[key]?.cancelled) void stopOnServer(id);
-  }).catch((error) => {
-    if (id && error instanceof ApiError && error.status === 0) return follow(id);
-    throw error;
-  });
-  return await settle(key, startedAt, work) as TaskResults[K] | undefined;
+  const work = async () => {
+    const { task } = await api.startTask(name, input);
+    setTask(key, { id: task.id });
+    if (store.tasks[key]?.cancelled) void stopOnServer(task.id);
+    return follow(task.id);
+  };
+  return await settle(key, startedAt, work()) as TaskResults[K] | undefined;
 }
 async function stopOnServer(id: string) {
   await api.cancelTask(id).catch(() => notify("中止できませんでした。処理が終わるまでお待ちください。", "error"));
@@ -155,6 +152,17 @@ export function useAction() {
 export async function quick(call: () => Promise<Mutation>, done = ""): Promise<Mutation | undefined> {
   try { const result = await mutate(call); if (done) notify(done); return result; }
   catch (error) { notify(message(error), "error"); return undefined; }
+}
+/** `quick` for adding something: a second press while the first is being saved does nothing. */
+export function useOnce() {
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const once: typeof quick = async (call, done) => {
+    if (running.current) return undefined;
+    running.current = true; setBusy(true);
+    try { return await quick(call, done); } finally { running.current = false; setBusy(false); }
+  };
+  return { busy, once };
 }
 /** The current time, renewed every minute and when the window comes back. */
 export function useNow(): Date {

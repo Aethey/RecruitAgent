@@ -72,7 +72,7 @@ export const mockReport: MockReport = {
   overall: "次の選考に進めたいと感じます。設計の判断に自分の言葉で理由を付けられていました。ただし、結論が出るまでが長く、質問と答えの対応が分かりにくい場面がありました。",
   strengths: ["移行の判断理由が具体的でした。"],
   priorities: [{ issue: "結論が後半に出る", practice: "同じ質問に、最初の一文だけで答える練習を3回行う。" }],
-  turns: [{ comment: "経歴の時系列になっています。応募先に合う経験から始めましょう。", improved: prep.introduction }],
+  turns: [{ comment: "経歴の時系列になっています。応募先に合う経験から始めましょう。", improved: prep.introduction, scores: { conclusion: "fair", specificity: "good", length: "fair", japanese: "good" } }],
 };
 export const debriefReport: DebriefReport = {
   summary: "移行の進め方は伝わっています。決済の質問で、経験がないことを認めるまでに時間がかかりました。",
@@ -116,8 +116,9 @@ export class FakeAI implements AI {
     if (queued !== undefined) return queued;
     const has = (key: string) => prompt.slice(prompt.lastIndexOf("出力の JSON Schema")).includes(`"${key}"`);
     const turns = prompt.match(/^候補者: /gm)?.length ?? 0;
-    const value = has("verdict") ? analysis : has("resumeEdits") ? documents : has("checklist") ? prep : has("headline") && has("phrases") ? feedback : has("isFollowUp") ? { question: ["自己紹介をお願いします。", ...prep.questions.map(q => q.question), "最後に、ご質問はありますか。"][turns % 5], isFollowUp: false }
-      : has("priorities") ? { ...mockReport, turns: Array.from({ length: (prompt.match(/^\d+\. 面接官: /gm) ?? [""]).length }, () => mockReport.turns[0]) } : has("likelyConcerns") ? debriefReport : has("issues") ? review : has("applicationId") ? intake : has("subject") ? reply : has("experiences") ? profile : draft;
+    const value = has("verdict") ? analysis : has("resumeEdits") ? documents : has("checklist") ? prep : has("headline") && has("phrases") ? feedback
+      : has("priorities") ? { ...mockReport, turns: Array.from({ length: (prompt.match(/^\d+\. 面接官: /gm) ?? [""]).length }, () => mockReport.turns[0]) } : has("likelyConcerns") ? debriefReport : has("issues") ? review : has("applicationId") ? intake : has("subject") ? reply : has("experiences") ? profile
+      : has("question") ? { question: ["自己紹介をお願いします。", ...prep.questions.map(q => q.question), "最後に、ご質問はありますか。"][turns % 5] } : draft;
     return JSON.stringify(value);
   }
   async login({ onPage, signal }: LoginEvents) { onPage("https://example.com/authorize"); await sleep(4_000, undefined, { signal }); this.connected = true; }

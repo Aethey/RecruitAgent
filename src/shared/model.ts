@@ -4,7 +4,6 @@ import { z } from "zod";
 
 const id = z.string().min(1).max(80);
 const line = z.string().max(500).default("");
-const long = z.string().max(40_000).default("");
 const lines = z.array(z.string().max(2_000)).max(60).default([]);
 /** ISO timestamp, set by the server. */
 const at = z.string().max(40);
@@ -77,15 +76,17 @@ export type InterviewPrep = z.infer<typeof InterviewPrep>;
 
 export const RATINGS = { good: "できている", fair: "あと一歩", poor: "直したい" } as const;
 const rating = z.enum(["good", "fair", "poor"]);
+export const Scores = z.object({
+  conclusion: rating, // 結論が先にあるか
+  specificity: rating, // 自分の行動と結果が具体的か
+  length: rating, // 長さ
+  japanese: rating, // 日本語の自然さ
+});
+export type Scores = z.infer<typeof Scores>;
 export const Feedback = z.object({
   /** The single most useful change, one sentence. */
   headline: z.string().max(400),
-  scores: z.object({
-    conclusion: rating, // 結論が先にあるか
-    specificity: rating, // 自分の行動と結果が具体的か
-    length: rating, // 長さ
-    japanese: rating, // 日本語の自然さ
-  }),
+  scores: Scores,
   good: z.array(z.string().max(400)).max(3),
   improve: z.array(z.string().max(500)).max(3),
   /** Unnatural or overly long phrases and their replacements. */
@@ -101,7 +102,12 @@ export const MockReport = z.object({
   overall: z.string().max(1_200),
   strengths: z.array(z.string().max(400)).max(4),
   priorities: z.array(z.object({ issue: z.string().max(400), practice: z.string().max(400) })).max(3),
-  turns: z.array(z.object({ comment: z.string().max(600), improved: z.string().max(3_000) })).max(12),
+  turns: z.array(z.object({
+    comment: z.string().max(600),
+    improved: z.string().max(3_000),
+    /** null for the candidate's own questions; absent in older reports. */
+    scores: Scores.nullable().optional(),
+  })).max(12),
 });
 export type MockReport = z.infer<typeof MockReport>;
 
@@ -213,6 +219,7 @@ export type Interview = z.infer<typeof Interview>;
 export const STAGES = { interested: "検討中", applied: "書類選考", interviewing: "面接中", offer: "内定", closed: "終了" } as const;
 export type Stage = keyof typeof STAGES;
 export const CLOSED_REASONS = { rejected: "不採用", declined: "辞退", skipped: "見送り", accepted: "入社決定" } as const;
+export const MAX_NOTES = 20_000;
 export const Application = z.object({
   id,
   company: z.string().min(1).max(200),
@@ -228,7 +235,7 @@ export const Application = z.object({
   /** When the documents were sent. */
   appliedOn: localDate,
   nextAction: z.object({ text: line, due: localDate }).prefault({}),
-  notes: z.string().max(20_000).default(""),
+  notes: z.string().max(MAX_NOTES).default(""),
   analysis: JobAnalysis.extend({ at }).optional(),
   documents: JobDocuments.extend({ at }).optional(),
   interviews: z.array(Interview).max(20).default([]),
@@ -251,6 +258,8 @@ export const Turn = z.object({
   feedback: Feedback.optional(),
 });
 export type Turn = z.infer<typeof Turn>;
+/** Answers to one question in one record. */
+export const MAX_ATTEMPTS = 30;
 export const Practice = z.object({
   id,
   mode: z.enum(["single", "mock"]),
@@ -262,7 +271,7 @@ export const Practice = z.object({
   /** Mock interviews only: how many questions in total. */
   plannedTurns: z.number().int().min(1).max(10).default(1),
   /** single: one turn per attempt at the same question. mock: one turn per question. */
-  turns: z.array(Turn).max(30).default([]),
+  turns: z.array(Turn).max(MAX_ATTEMPTS).default([]),
   report: MockReport.extend({ at }).optional(),
   createdAt: at,
   updatedAt: at,
@@ -313,6 +322,7 @@ export const Intake = z.object({
     kind: interviewKind,
     /** "2027-01-15T14:00", or "" when the message does not fix a time. */
     at: z.string().max(20),
+    /** 0 when the message does not say. */
     minutes: z.number(),
     place: z.string().max(500),
     people: z.string().max(300),
@@ -323,7 +333,7 @@ export type Intake = z.infer<typeof Intake>;
 /** `Intake` plus the text it came from, returned for confirmation before anything is saved. */
 export type IntakeProposal = Intake & { posting: string; url: string };
 
-export const MockQuestion = z.object({ question: z.string().max(400), isFollowUp: z.boolean() });
+export const MockQuestion = z.object({ question: z.string().max(400) });
 export const AnswerDraft = z.object({ points: z.array(z.string().max(300)).max(6), script: z.string().max(4_000), toConfirm: z.array(z.string().max(300)).max(6) });
 export type AnswerDraft = z.infer<typeof AnswerDraft>;
 export const ProfileDraft = z.object({
@@ -350,7 +360,7 @@ export const TaskInputs = {
   /** → DebriefReport, saved to interview.debriefReport (needs interview.debrief) */
   debrief: z.object({ applicationId: id, interviewId: id }),
   /** → Feedback, saved to practice.turns[turn].feedback */
-  feedback: z.object({ practiceId: id, turn: z.number().int().min(0).max(29) }),
+  feedback: z.object({ practiceId: id, turn: z.number().int().min(0).max(MAX_ATTEMPTS - 1) }),
   /** → { question }, saved as a new turn. Also used for the first question. */
   mockNext: z.object({ practiceId: id }),
   /** → MockReport, saved to practice.report */
@@ -382,20 +392,19 @@ export type TaskView = { id: string; name: TaskName; input: unknown; status: "ru
 
 // ───────────── API ─────────────
 
-const body = <T extends z.ZodObject>(schema: T) => schema;
 /** Fields the browser may send. Everything not listed is set by the server. */
 export const Inputs = {
-  profile: body(Profile.omit({ review: true, resumeUpdatedAt: true }).partial()),
-  settings: body(Settings.partial()),
-  experience: body(Experience.omit({ id: true, updatedAt: true }).partial()),
-  answer: body(Answer.omit({ id: true, updatedAt: true }).partial()),
-  application: body(Application.omit({ id: true, createdAt: true, updatedAt: true, log: true, interviews: true, analysis: true }).partial()),
-  interview: body(Interview.omit({ id: true, prep: true, debriefReport: true }).partial()),
-  practice: body(Practice.pick({ mode: true, title: true, applicationId: true, interviewId: true, answerId: true, interviewKind: true, plannedTurns: true })),
+  profile: Profile.omit({ review: true, resumeUpdatedAt: true }).partial(),
+  settings: Settings.partial(),
+  experience: Experience.omit({ id: true, updatedAt: true }).partial(),
+  answer: Answer.omit({ id: true, updatedAt: true }).partial(),
+  application: Application.omit({ id: true, createdAt: true, updatedAt: true, log: true, interviews: true, analysis: true }).partial(),
+  interview: Interview.omit({ id: true, prep: true, debriefReport: true }).partial(),
+  practice: Practice.pick({ mode: true, title: true, applicationId: true, interviewId: true, answerId: true, interviewKind: true, plannedTurns: true }),
   /** Adds a turn (question + answer), or fills the last unanswered mock question. */
-  turn: body(Turn.omit({ feedback: true, at: true })),
+  turn: Turn.omit({ feedback: true, at: true }),
   /** Confirmed intake. applicationId "" creates a new application. */
-  intake: body(Intake.extend({ posting: z.string().max(60_000).default(""), url: z.string().max(2_000).default("") })),
+  intake: Intake.extend({ posting: z.string().max(60_000).default(""), url: z.string().max(2_000).default("") }),
 } as const;
 
 export type AiStatus = { connected: boolean; model: string; models: { id: string; name: string }[]; catalog: "ready" | "disconnected" | "unavailable" };

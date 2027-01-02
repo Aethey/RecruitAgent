@@ -1,6 +1,6 @@
 // Typed client for the local server. Every mutation answers with the whole new state.
 import type { z } from "zod";
-import type { AiStatus, Inputs, LoginView, State, TaskInput, TaskName, TaskResults, TaskView } from "../shared/model.ts";
+import type { AiStatus, Inputs, LoginView, State, TaskInput, TaskName, TaskView } from "../shared/model.ts";
 
 type In<K extends keyof typeof Inputs> = z.input<(typeof Inputs)[K]>;
 export type Mutation = { state: State; id?: string };
@@ -75,15 +75,3 @@ export const api = {
   /** Replaces everything. The server keeps the replaced file next to the data. */
   restore: (file: File) => request<Mutation>("POST", "/api/restore", file),
 };
-
-/** Runs a task to its end. Navigation does not stop it: saved results are in the state either way. */
-export async function runTask<K extends TaskName>(name: K, input: TaskInput<K>, onState: (state: State) => void, onStart: (task: TaskView) => void = () => {}): Promise<TaskResults[K]> {
-  const { task } = await api.startTask(name, input);
-  onStart(task);
-  for (;;) {
-    const update = await api.task(task.id);
-    if (update.state) onState(update.state);
-    if (update.task.status === "done") return update.task.result as TaskResults[K];
-    if (update.task.status !== "running") throw new ApiError(422, update.task.error ?? "中止しました。");
-  }
-}

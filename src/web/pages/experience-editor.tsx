@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { EXPERIENCE_THEMES, type Experience } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { useDraft } from "../drafts.ts";
+import { readLocal, useDraft, writeLocal } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
 import { go } from "../route.ts";
 import { mutate, quick, useAction } from "../store.ts";
@@ -23,7 +23,10 @@ export function ExperienceEditor({ experience: e }: { experience: Experience }) 
       {e.missing.length > 0 && <section class="missing">
         <h2><Icon name="alert" size={18} />あなたにしか分からないこと</h2>
         <p>面接で聞かれやすい点です。一言ずつで十分です。</p>
-        <ul>{e.missing.map((text) => <Missing key={text} experience={e} text={text} />)}</ul>
+        <ul>{e.missing.map((text) => <Missing key={text} experience={e} text={text} onAdded={(part, fact) => {
+          // An unsaved edit of the same field would otherwise overwrite the new fact.
+          if (part in draft.changed) draft.patch({ [part]: join(draft.value[part], fact) });
+        }} />)}</ul>
       </section>}
       <TextField label="経験の名前" value={v.title} onValue={(next) => draft.patch({ title: next })} />
       <div class="field-row"><TextField label="会社・プロジェクト" value={v.company} onValue={(next) => draft.patch({ company: next })} /><TextField label="期間" value={v.period} onValue={(next) => draft.patch({ period: next })} /></div>
@@ -36,15 +39,22 @@ export function ExperienceEditor({ experience: e }: { experience: Experience }) 
     </div>
   );
 }
+const join = (...texts: string[]) => texts.filter(Boolean).join("\n");
+/** The same, where the editor and its unsaved edit are not on the page. */
+const addToDraft = (e: Experience) => (part: Part, fact: string) => {
+  const key = `draft:experience:${e.id}`, draft = readLocal<Partial<Record<Part, string>>>(key);
+  if (draft?.[part] !== undefined) writeLocal(key, { ...draft, [part]: join(draft[part], fact) });
+};
 /** An open question: answered onto the card, or set aside by the user. */
-export function Missing({ experience: e, text }: { experience: Experience; text: string }) {
+export function Missing({ experience: e, text, onAdded = addToDraft(e) }: { experience: Experience; text: string; onAdded?: (part: Part, fact: string) => void }) {
   const draft = useDraft(`missing:${e.id}:${text}`, { value: "", part: guessPart(text) as Part });
   const { busy, error, run } = useAction();
   const { value, part } = draft.value;
   const [open, setOpen] = useState(Boolean(value));
   const missing = e.missing.filter((item) => item !== text);
   const add = () => run(async () => {
-    await mutate(() => api.saveExperience(e.id, { [part]: [e[part], value.trim()].filter(Boolean).join("\n"), missing }));
+    await mutate(() => api.saveExperience(e.id, { [part]: join(e[part], value.trim()), missing }));
+    onAdded(part, value.trim());
     draft.discard();
   });
   return (

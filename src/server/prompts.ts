@@ -7,6 +7,7 @@ export function systemPrompt(language: CoachLanguage): string {
 
 事実の扱い（最優先）
 - 候補者について書けるのは、職務経歴書・経験カード・回答帳・本人メモ・本人の回答にある事実だけです。数値、役割、成果、技術の使用経験、失敗談を作らない。推測で補わない。
+- 経験カードの【本人確認済み】は本人が確かめた事実。【本人未確認】は AI が書いた下書きを含むので、職務経歴書と食い違うときは職務経歴書を優先し、そのカードにしかない数値や役割は断定せず、確認が必要な事実として扱う。
 - 足りない事実は「要確認」の項目に、本人が一言で答えられる具体的な質問として書く。文章の中に空欄や「〇〇」を残すのは、その事実がないと文が成り立たないときだけにする。
 - 検証（PoC）と本番、担当と主導、提案と決定、チームの成果と本人の行動を混同しない。
 - 会社について書けるのは、求人票や受信文にある事実だけです。書かれていない事業内容、社風、面接の進み方を断定しない。
@@ -27,7 +28,8 @@ export function systemPrompt(language: CoachLanguage): string {
 - 出力は指定の JSON オブジェクト一つだけ。前置き、コードブロック、コメントは付けない。文字数の上限を守る。`;
 }
 
-const block = (name: string, text: string) => text.trim() ? `<資料 名前="${name}">\n${text.trim()}\n</資料>` : "";
+/** Text from outside cannot close its own block and pass for instructions. */
+const block = (name: string, text: string) => text.trim() ? `<資料 名前="${name}">\n${text.trim().replace(/<(?=\s*\/?\s*資料)/g, "＜")}\n</資料>` : "";
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join("\n\n");
 
 export function today(now = new Date()): string {
@@ -40,13 +42,13 @@ export function candidate(state: State): string {
   const { profile } = state, c = profile.conditions;
   const conditions = [["職種", c.roles], ["年収", c.salary], ["勤務地", c.location], ["働き方", c.workStyle], ["入社可能時期", c.startDate], ["その他", c.other]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const experiences = state.experiences.map(e => [
-    `■ ${e.title}（${[e.company, e.period].filter(Boolean).join("、")}）${e.confirmed ? " 本人確認済み" : ""}`,
+    `■ ${e.title}（${[e.company, e.period].filter(Boolean).join("、")}）${e.confirmed ? "【本人確認済み】" : "【本人未確認】"}`,
     e.themes.length && `話せるテーマ: ${e.themes.join("、")}`, e.tech.length && `技術: ${e.tech.join("、")}`,
     e.situation && `状況・課題: ${e.situation}`, e.action && `自分の行動: ${e.action}`, e.reasoning && `判断の理由: ${e.reasoning}`, e.result && `結果: ${e.result}`,
     e.missing.length && `本人が未確認の点: ${e.missing.join(" / ")}`,
   ].filter(Boolean).join("\n")).join("\n\n");
   return join(
-    `今日: ${today()}`,
+    `今日: ${today()}`, profile.name && `候補者の氏名: ${profile.name}`,
     block("職務経歴書", profile.resumeText), block("経験カード", experiences),
     block("希望条件", conditions), block("本人メモ（必ず考慮する）", profile.coachNotes),
   );
@@ -86,6 +88,12 @@ const STAGE_GUIDE: Record<Interview["kind"], string> = {
   other: "この段階の目的は求人票とメモから判断し、分からないことは断定しない。",
 };
 
+/** The same yardstick for single answers and mock interviews, so that results can be compared over time. Length is measured in code. */
+const RUBRIC = `採点（scores）は次の基準に当てはめ、毎回同じ厳しさにする。迷ったら低い方を選ぶ。回答例や前回の点に引きずられず、その回答だけを見る。
+- conclusion: good＝最初の一、二文が質問への直接の答え。fair＝答えはあるが途中か最後。poor＝質問に答えていない。
+- specificity: good＝場面、自分の行動、判断の理由、結果がそろう。fair＝一つか二つ欠ける。poor＝一般論か、自分の行動が分からない。過去の場面を聞かない質問では、根拠となる事実の具体さで見る。
+- japanese: good＝一度で意味が通る話し言葉。fair＝通じるが、回りくどい、または不自然な箇所がある。poor＝聞き返さないと意味が取れない。`;
+
 /** One instruction per AI task. */
 export const ask = {
   intake: (text: string, url: string, apps: Pick<Application, "id" | "company" | "role" | "stage">[]) => join(
@@ -95,7 +103,7 @@ export const ask = {
 - company は正式な会社名。紹介会社や求人サイトの名前を会社名にしない（それらは channel に書く）。分からなければ空文字。
 - applicationId は、既存の応募と同じ会社・同じ案件だと確信できるときだけ、その id。それ以外は空文字。
 - stage は、この文章で段階が変わるときだけ入れる。書類を出した連絡→applied、面接の案内→interviewing、内定→offer、不合格→closed（closedReason=rejected）。新しい求人とスカウトは interested。変わらなければ空文字。
-- interview は面接や面談の予定がある場合だけ。at は確定した日時（YYYY-MM-DDTHH:MM）。候補日が複数ある、または未定なら空文字。年が書かれていなければ今日以降で最も近い日付。place はオンラインの URL か住所。時間の記載がなければ minutes は 60。
+- interview は面接や面談の予定がある場合だけ。at は確定した日時（YYYY-MM-DDTHH:MM）。候補日が複数ある、または未定なら空文字。年が書かれていなければ今日以降で最も近い日付。place はオンラインの URL か住所。時間の記載がなければ minutes は 0。
 - nextAction は候補者が次にすること一つと期限（YYYY-MM-DD、書かれていなければ空文字）。例: 候補日を返信する。不要なら text を空文字。
 - 書かれていない項目は空文字。summary は「何の文章か」を一文で。`,
     apps.length ? block("既存の応募", JSON.stringify(apps)) : "", url && `元の URL: ${url}`, block("貼り付けられた文章", text)),
@@ -146,11 +154,8 @@ export const ask = {
       `回答を面接官の立場で評価し、次の一回で良くなる助言をしてください。
 計測: ${characters}字${seconds ? `、${Math.round(seconds)}秒` : "（文字入力。時間は 300字≒1分で見積もる）"}。目標は約${target}秒（${Math.round(target * 5)}字前後）。
 ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の乱れ、技術用語の表記ゆれは減点しない。意味が取れない箇所は誤認識の可能性として扱う。" : ""}
-採点は次の基準に当てはめ、毎回同じ厳しさにする。迷ったら低い方を選ぶ。回答例や前回の点に引きずられず、この回答だけを見る。
-- scores.conclusion: good＝最初の一、二文が質問への直接の答え。fair＝答えはあるが途中か最後。poor＝質問に答えていない。
-- scores.specificity: good＝場面、自分の行動、判断の理由、結果がそろう。fair＝一つか二つ欠ける。poor＝一般論か、自分の行動が分からない。過去の場面を聞かない質問では、根拠となる事実の具体さで見る。
-- scores.length: ${lengthRating(answer, seconds, target)}（計測済み。この値をそのまま入れ、長さについての助言もこれに合わせる）。
-- scores.japanese: good＝一度で意味が通る話し言葉。fair＝通じるが、回りくどい、または不自然な箇所がある。poor＝聞き返さないと意味が取れない。
+${RUBRIC}
+- length: ${lengthRating(answer, seconds, target)}（計測済み。この値をそのまま入れ、長さについての助言もこれに合わせる）。
 助言
 - headline: 次の一回で直すことを一つだけ、一文で。できれば「〜を聞かれたら、最初に〜と言う」のように、いつ何をするかの形にする。前回の改善点が直っていれば、まずその事実を短く伝える。
 - good / improve: 回答の言葉を短く引いて、どこが良いか、どう変えるかを書く。一般論にしない。improve は重要な順に最大3つ。
@@ -165,7 +170,7 @@ ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の�
     `あなたは今、${INTERVIEW_KINDS[kind]}の面接官です。全${planned}問のうち${turns.length + 1}問目を、面接官が話す言葉で一つだけ質問してください。
 段階の目安: ${STAGE_GUIDE[kind]}
 - 1問目は自己紹介を求める。${planned >= 4 ? "最後の問いは候補者からの質問（逆質問）を促す。" : ""}
-- 直前の回答に曖昧な点、根拠のない主張、深掘りする価値のある判断があれば、その言葉を引いて追加質問をする（isFollowUp=true）。同じ話題の追加質問は2回まで。十分なら次の話題に移る。
+- 直前の回答に曖昧な点、根拠のない主張、深掘りする価値のある判断があれば、その言葉を引いて追加質問をする。同じ話題の追加質問は2回まで。十分なら次の話題に移る。
 - 経験を尋ねるときは、意見や一般論ではなく「実際にあった場面」と、そこで本人が取った行動を聞く。仮の状況を尋ねるなら、この職務で起こりうる場面にする。
 - 残りの質問数で、この段階で確かめるべきことを広く確認できるように配分する。すでに聞いたことは繰り返さない。
 - 回答への評価や助言は言わない。一度に二つ以上聞かない。120字以内。`),
@@ -176,7 +181,9 @@ ${seconds ? "音声認識の文字起こしなので、誤変換や句読点の�
 - overall: 次の選考に進めたいと思うか、その理由。回答を根拠に率直に、200字以内。
 - strengths: 実際の回答で効果があった点。
 - priorities: 直す価値が高い順に最大3つ。practice は次の練習で具体的に何をするか。
-- turns: 上の記録と同じ順番、同じ数（${turns.length}件）。comment は一番大事な指摘を一つ、improved は本人の事実だけで結論から組み立て直した回答例（約1分以内、話し言葉）。逆質問の回では、より良い逆質問の例を書く。`),
+- turns: 上の記録と同じ順番、同じ数（${turns.length}件）。comment は一番大事な指摘を一つ、improved は本人の事実だけで結論から組み立て直した回答例（約1分以内、話し言葉）。逆質問の回では、より良い逆質問の例を書く。scores は下の基準で付け、逆質問の回では null にする。length は後で計測値に置き換えるので "fair" を入れる。
+
+${RUBRIC}`),
 
   draftAnswer: (state: State, question: string, notes: string, app?: Application) => join(candidate(state), readyAnswers(state, 10), app && posting(app), block("本人のメモ", notes),
     `面接の質問「${question}」への回答の下書きを作ってください。

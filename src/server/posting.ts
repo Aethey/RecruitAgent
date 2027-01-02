@@ -69,7 +69,7 @@ export function postingText(html: string): string {
   return [title ? tidy(textOf(title)) : "", ...structured, body].filter(Boolean).join("\n\n").slice(0, MAX_TEXT);
 }
 
-type Page = { redirect?: string; data: Buffer; mime: string; charset: string };
+export type Page = { redirect?: string; data: Buffer; mime: string; charset: string };
 async function get(url: URL): Promise<Page> {
   const addresses = await lookup(url.hostname, { all: true, family: 4 }).catch(() => []);
   if (!addresses.length) throw new AppError(422, "ページが見つかりません。URL を確認してください。");
@@ -84,7 +84,7 @@ async function get(url: URL): Promise<Page> {
     }, response => {
       const status = response.statusCode ?? 500, type = response.headers["content-type"] ?? "";
       const page = { data: Buffer.alloc(0), mime: type.split(";")[0].trim().toLowerCase(), charset: /charset=["']?([\w-]+)/i.exec(type)?.[1] ?? "" };
-      if (status >= 300 && status < 400 && response.headers.location) { response.resume(); resolve({ ...page, redirect: new URL(response.headers.location, url).href }); return; }
+      if (status >= 300 && status < 400 && response.headers.location) { response.resume(); resolve({ ...page, redirect: response.headers.location }); return; }
       if (status >= 400) { response.resume(); reject(new AppError(422, `ページを読み込めませんでした（${status}）。${PASTE}`)); return; }
       const chunks: Buffer[] = []; let length = 0;
       response.on("data", (chunk: Buffer) => { length += chunk.length; if (length > MAX_BYTES) request.destroy(new AppError(422, `ページが大きすぎます。${PASTE}`)); else chunks.push(chunk); });
@@ -98,11 +98,16 @@ async function get(url: URL): Promise<Page> {
   });
 }
 export type PostingReader = (url: string) => Promise<string>;
-export const readPosting: PostingReader = async value => {
+export const readPosting: PostingReader = value => followPage(value, get);
+export async function followPage(value: string, get: (url: URL) => Promise<Page>): Promise<string> {
   let url = publicUrl(value);
   for (let hop = 0; hop < 5; hop++) {
     const page = await get(url);
-    if (page.redirect) { url = publicUrl(page.redirect); continue; }
+    if (page.redirect) {
+      // Parsed here, where a broken address is an ordinary failure, not in the response callback.
+      if (!URL.canParse(page.redirect, url)) throw new AppError(422, `ページの転送先を読み取れません。${PASTE}`);
+      url = publicUrl(new URL(page.redirect, url).href); continue;
+    }
     if (!/^(?:text\/html|application\/xhtml\+xml|text\/plain)$/.test(page.mime)) throw new AppError(422, `この形式のページは読み込めません。${PASTE}`);
     const charset = page.charset || /<meta[^>]+charset=["']?([\w-]+)/i.exec(page.data.subarray(0, 2048).toString("latin1"))?.[1] || "utf-8";
     let text: string;
@@ -110,4 +115,4 @@ export const readPosting: PostingReader = async value => {
     return page.mime === "text/plain" ? text.slice(0, MAX_TEXT) : postingText(text);
   }
   throw new AppError(422, `リダイレクトが多すぎます。${PASTE}`);
-};
+}

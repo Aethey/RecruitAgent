@@ -17,11 +17,35 @@ export const canRead = Boolean(synth);
 export const readAloudOn = () => canRead && (readLocal<boolean>("read-aloud") ?? true);
 export const setReadAloud = (on: boolean) => { writeLocal("read-aloud", on); if (!on) stopReading(); };
 
-function bestVoice(): SpeechSynthesisVoice | undefined {
-  const score = (voice: SpeechSynthesisVoice) =>
-    (voice.localService ? 10 : 0) + (/enhanced|premium|拡張|プレミアム|siri/i.test(`${voice.name} ${voice.voiceURI}`) ? 5 : 0) + (/kyoko|o-ren|otoya|hattori/i.test(voice.name) ? 2 : 0);
-  return synth?.getVoices().filter((voice) => voice.lang.replace("_", "-") === LANG).sort((a, b) => score(b) - score(a))[0];
+/** How questions are read. Kept in this browser, because the voices belong to it. */
+export type VoiceSettings = { /** Empty: chosen automatically. */ voice: string; rate: number; pitch: number };
+export const DEFAULT_VOICE: VoiceSettings = { voice: "", rate: 1, pitch: 1 };
+export const voiceSettings = (): VoiceSettings => ({ ...DEFAULT_VOICE, ...readLocal<Partial<VoiceSettings>>("voice") });
+export const saveVoice = (next: VoiceSettings) => writeLocal("voice", next);
+const japaneseVoices = () => synth?.getVoices().filter((voice) => voice.lang.replace("_", "-") === LANG) ?? [];
+/** Browsers fill their list a moment after the page opens. */
+async function voicesReady(): Promise<void> {
+  if (!synth || synth.getVoices().length) return;
+  await new Promise<void>((done) => {
+    synth.addEventListener("voiceschanged", () => done(), { once: true });
+    setTimeout(done, 800);
+  });
 }
+/** The Japanese voices of this browser, best first. */
+export async function voiceChoices(): Promise<{ id: string; label: string; remote: boolean }[]> {
+  await voicesReady();
+  const voices = [...new Map(japaneseVoices().sort(byQuality).map((voice) => [voice.voiceURI, voice])).values()];
+  return voices.map((voice) => {
+    const name = voice.name.replace(/\s*[（(].*$/, ""), better = HIGH_QUALITY.test(`${voice.name} ${voice.voiceURI}`);
+    return { id: voice.voiceURI, label: `${name}${better ? "（高品質）" : ""}`, remote: !voice.localService };
+  });
+}
+const HIGH_QUALITY = /enhanced|premium|拡張|プレミアム|siri/i;
+const byQuality = (a: SpeechSynthesisVoice, b: SpeechSynthesisVoice) => {
+  const score = (voice: SpeechSynthesisVoice) =>
+    (voice.localService ? 10 : 0) + (HIGH_QUALITY.test(`${voice.name} ${voice.voiceURI}`) ? 5 : 0) + (/kyoko|o-ren|otoya|hattori/i.test(voice.name) ? 2 : 0);
+  return score(b) - score(a);
+};
 let reading = 0;
 const readingListeners = new Set<(on: boolean) => void>();
 const announce = (on: boolean) => { for (const listener of readingListeners) listener(on); };
@@ -31,14 +55,14 @@ export async function readAloud(text: string): Promise<void> {
   if (!synth) return;
   const turn = ++reading;
   synth.cancel();
-  if (!synth.getVoices().length) await new Promise<void>((done) => {
-    synth.addEventListener("voiceschanged", () => done(), { once: true });
-    setTimeout(done, 800);
-  });
+  await voicesReady();
   if (turn !== reading) return;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = LANG;
-  const voice = bestVoice();
+  const { voice: chosen, rate, pitch } = voiceSettings(), voices = japaneseVoices().sort(byQuality);
+  // A chosen voice can be missing after a browser or system change.
+  const voice = voices.find((item) => item.voiceURI === chosen) ?? voices[0];
+  utterance.rate = rate; utterance.pitch = pitch;
   if (voice) utterance.voice = voice;
   await new Promise<void>((done) => {
     utterance.onstart = () => { if (turn === reading) announce(true); };

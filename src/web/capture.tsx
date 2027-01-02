@@ -1,8 +1,7 @@
 // Quick capture: paste anything, check what was read, save. Manual entry needs no AI.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { INTERVIEW_KINDS, type Interview, type IntakeProposal } from "../shared/model.ts";
 import { api } from "./api.ts";
-import { hasTime } from "./dates.ts";
 import { readLocal, useDraft, writeLocal } from "./drafts.ts";
 import { parseStage, stageLabel, STAGE_OPTIONS } from "./pipeline.ts";
 import { go } from "./route.ts";
@@ -32,7 +31,12 @@ export function CaptureBox({ compact }: { compact?: boolean }) {
 }
 export function CaptureDialog() {
   const task = useTask("intake", INTAKE);
-  if (task?.status === "done" && task.result) return <Confirm proposal={task.result} onDone={() => { clearTask(task.key); writeLocal(DRAFT, undefined); close(); }} onBack={() => clearTask(task.key)} />;
+  if (task?.status === "done" && task.result) return <Confirm key={task.startedAt} name={`intake:${task.startedAt}`} proposal={task.result} onDone={() => {
+    clearTask(task.key);
+    // Something else may have been pasted while this one was being read.
+    if (readLocal<string>(DRAFT)?.trim() === task.input.text) writeLocal(DRAFT, undefined);
+    close();
+  }} onBack={() => clearTask(task.key)} />;
   return (
     <Dialog title="貼り付けて登録" onClose={close}>
       <TaskStatus entry={task} note="閉じても読み取りは続きます。終わったら内容を確認してから登録します。" />
@@ -41,10 +45,9 @@ export function CaptureDialog() {
   );
 }
 
-function Confirm({ proposal, onDone, onBack }: { proposal: IntakeProposal; onDone: () => void; onBack: () => void }) {
+function Confirm({ name, proposal, onDone, onBack }: { /** Corrections are kept under this name. */ name: string; proposal: IntakeProposal; onDone: () => void; onBack: () => void }) {
   const state = useAppState();
-  const [value, setValue] = useState(proposal);
-  const patch = (next: Partial<IntakeProposal>) => setValue((now) => ({ ...now, ...next }));
+  const { value, patch, discard } = useDraft<IntakeProposal>(name, proposal);
   const { busy, error, run } = useAction();
   const existing = state.applications.find((a) => a.id === value.applicationId);
   const isNew = !existing;
@@ -56,7 +59,7 @@ function Confirm({ proposal, onDone, onBack }: { proposal: IntakeProposal; onDon
     const before = new Set(state.applications.map((a) => a.id));
     const result = await mutate(() => api.confirmIntake({ ...value, applicationId: existing?.id ?? "" }));
     const id = result.id ?? existing?.id ?? result.state.applications.find((a) => !before.has(a.id))?.id;
-    onDone();
+    discard(); onDone();
     if (!id) return;
     notify(isNew ? `${value.company}を登録しました` : `${existing.company}を更新しました`);
     go(`#/applications/${encodeURIComponent(id)}${analyze ? "/fit" : interview ? "/interviews" : ""}`);
@@ -108,19 +111,24 @@ function Confirm({ proposal, onDone, onBack }: { proposal: IntakeProposal; onDon
         <div class="actions dialog-actions">
           <button type="submit" class="primary" disabled={busy || isNew && !value.company.trim()}>{busy ? "登録しています" : canAnalyze ? "登録して相性を見る" : "登録する"}</button>
           {canAnalyze && <button type="button" disabled={busy || isNew && !value.company.trim()} onClick={() => void save(false)}>登録だけする</button>}
-          <button type="button" class="quiet" disabled={busy} onClick={onBack}>貼り直す</button>
+          <button type="button" class="quiet" disabled={busy} onClick={() => { discard(); onBack(); }}>貼り直す</button>
         </div>
       </form>
     </Dialog>
   );
 }
 
+const split = (value: string): [string, string] => { const [date = "", time = ""] = value.split("T"); return [date, time]; };
 /** Date and optional time as the stored "2027-01-15T14:00". */
 export function DateTimeFields({ value, onValue }: { value: string; onValue: (value: string) => void }) {
-  const [date = "", time = ""] = value.split("T");
+  // Kept apart: while a date is being typed the browser reports it as empty, and the time must survive that.
+  const [[date, time], setParts] = useState(() => split(value));
+  const joined = (d: string, t: string) => d && t ? `${d}T${t}` : d;
+  useEffect(() => { if (value !== joined(date, time)) setParts(split(value)); }, [value]);
+  const change = (d: string, t: string) => { setParts([d, t]); onValue(joined(d, t)); };
   return <>
-    <TextField label="日付" type="date" value={date} onValue={(next) => onValue(next ? hasTime(value) ? `${next}T${time}` : next : "")} />
-    <TextField label="開始時刻" type="time" value={time} onValue={(next) => onValue(date ? next ? `${date}T${next}` : date : "")} />
+    <TextField label="日付" type="date" value={date} onValue={(next) => change(next, time)} />
+    <TextField label="開始時刻" type="time" value={time} onValue={(next) => change(date, next)} />
   </>;
 }
 

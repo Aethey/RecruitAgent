@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks";
 import { ANSWER_CATEGORIES, type Answer, type AnswerCategory } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { duration, speakingSeconds } from "../dates.ts";
+import { speakingSeconds } from "../../shared/learning.ts";
+import { duration } from "../dates.ts";
 import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
 import { MemoryNote } from "../learning.tsx";

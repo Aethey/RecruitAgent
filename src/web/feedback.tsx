@@ -1,18 +1,19 @@
-// Feedback on one answer. Corrections are set in vermilion, like a teacher's red pencil.
+// Feedback on one answer. The one thing to change comes first; the rest is folded away.
 import type { ComponentChildren } from "preact";
 import { RATINGS, type Feedback, type Turn } from "../shared/model.ts";
 import { clock } from "./dates.ts";
 import { Icon } from "./icons.tsx";
 import { Ruler, scaleFor } from "./ruler.tsx";
-import { Advice, Mark } from "./ui.tsx";
+import { Advice, Mark, useFocusWhenLost } from "./ui.tsx";
 
 const SCORES = { conclusion: "結論が先か", specificity: "具体性", length: "長さ", japanese: "日本語" } as const;
 const RATING_MARK = { good: { icon: "strong", tone: "good" }, fair: { icon: "partial", tone: "warn" }, poor: { icon: "gap", tone: "bad" } } as const;
 
 export function FeedbackView({ feedback: f, children }: { feedback: Feedback; /** What to do now, right after the one thing to change. */ children?: ComponentChildren }) {
+  const headline = useFocusWhenLost<HTMLParagraphElement>(f);
   return (
     <div class="feedback">
-      <p class="feedback-headline"><span class="inline-label">次に直すこと</span><Advice text={f.headline} /></p>
+      <p class="feedback-headline" ref={headline} tabIndex={-1}><span class="inline-label">次に直すこと</span><Advice text={f.headline} /></p>
       {children}
       <h3 class="scores-title">AIの評価</h3>
       <dl class="scores">{(Object.keys(SCORES) as (keyof typeof SCORES)[]).map((name) => {

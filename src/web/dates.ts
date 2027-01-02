@@ -46,5 +46,3 @@ export function duration(seconds: number): string {
   const rest = whole % 60;
   return minutes === 0 ? `${rest}秒` : rest === 0 ? `${minutes}分` : `${minutes}分${rest}秒`;
 }
-/** Calm interview pace: about 320 Japanese characters a minute. */
-export const speakingSeconds = (text: string) => Math.round(text.replace(/\s/g, "").length / 320 * 60);

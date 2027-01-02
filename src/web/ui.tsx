@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { readLocal, writeLocal, type Draft } from "./drafts.ts";
 import { Icon, type IconName } from "./icons.tsx";
+import { canRead, readAloud, stopReading } from "./speech.ts";
 import { message, notify, useAction, useAppState } from "./store.ts";
 
 /** A heading in the left column and its content on the right: the layout of a 職務経歴書. */
@@ -13,6 +14,27 @@ export function Section({ title, note, id, actions, children }: { title: string;
       <div class="section-body">{children}</div>
     </section>
   );
+}
+/** When the focused control has gone, moves the focus to what took its place, for keyboards and screen readers. */
+export function useFocusWhenLost<E extends HTMLElement>(change: unknown) {
+  const ref = useRef<E>(null);
+  useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }); }, [change]);
+  return ref;
+}
+/** Reads a text aloud, and stops when pressed again or when it leaves the page. */
+export function ReadButton({ text, label }: { text: string; label: string }) {
+  const [reading, setReading] = useState(false);
+  const mine = useRef(false);
+  const end = () => { if (mine.current) stopReading(); };
+  useEffect(() => end, []);
+  if (!canRead) return null;
+  const toggle = async () => {
+    if (mine.current) { stopReading(); return; }
+    mine.current = true; setReading(true);
+    await readAloud(text);
+    mine.current = false; setReading(false);
+  };
+  return <button type="button" class="quiet" onClick={() => void toggle()}><Icon name={reading ? "stop" : "speaker"} size={18} />{reading ? "止める" : label}</button>;
 }
 /** AI advice may be Japanese or Chinese; `lang` picks the right glyphs. */
 export function Advice({ text, class: className = "" }: { text: string; class?: string }) {
@@ -29,7 +51,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     </div>
   );
 }
-type TextProps = { label: string; value: string; onValue: (value: string) => void; hint?: string; placeholder?: string; maxLength?: number; type?: "text" | "date" | "time" | "url" | "number"; list?: string[]; required?: boolean };
+type TextProps = { label: string; value: string; onValue: (value: string) => void; hint?: string; placeholder?: string; maxLength?: number; type?: "text" | "date" | "time" | "url" | "number"; list?: string[]; required?: boolean; readOnly?: boolean };
 export function TextField({ label, value, onValue, hint, list, ...rest }: TextProps) {
   const listId = useId();
   return (
@@ -89,14 +111,14 @@ export function CopyButton({ text, label = "コピー" }: { text: string; label?
 /** Asks once, in place. */
 export function ConfirmButton({ label, question, confirm, onConfirm, harmless }: { label: string; question: string; confirm: string; onConfirm: () => unknown; /** Replaces something rather than deleting it. */ harmless?: boolean }) {
   const [asking, setAsking] = useState(false);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (asking) cancel.current?.focus(); }, [asking]);
-  if (!asking) return <button type="button" class={harmless ? "" : "quiet danger"} onClick={() => setAsking(true)}>{label}</button>;
+  const cancel = useRef<HTMLButtonElement>(null), opener = useRef<HTMLButtonElement>(null), returning = useRef(false);
+  useEffect(() => { if (asking) cancel.current?.focus(); else if (returning.current) opener.current?.focus(); returning.current = false; }, [asking]);
+  if (!asking) return <button type="button" ref={opener} class={harmless ? "" : "quiet danger"} onClick={() => setAsking(true)}>{label}</button>;
   return (
     <span class="confirm" role="group" aria-label={question}>
       <span>{question}</span>
       <button type="button" class={harmless ? "primary" : "danger"} onClick={() => { setAsking(false); void onConfirm(); }}>{confirm}</button>
-      <button type="button" class="quiet" ref={cancel} onClick={() => setAsking(false)}>やめる</button>
+      <button type="button" class="quiet" ref={cancel} onClick={() => { returning.current = true; setAsking(false); }}>やめる</button>
     </span>
   );
 }
@@ -133,14 +155,13 @@ export function ExternalLink({ url, children }: { url: string; children?: Compon
   if (!parsed) return url ? <span class="break">{url}</span> : null;
   return <a class="external" href={parsed.href} target="_blank" rel="noopener noreferrer">{children ?? parsed.hostname}<Icon name="external" size={16} /><span class="visually-hidden">（新しいタブで開く）</span></a>;
 }
-/** Plain text with its line breaks; optional heading row with a copy button. */
+/** Plain text with its line breaks. */
 export function Prose({ text, lang }: { text: string; lang?: string }) {
   return <div class="prose" lang={lang}>{text}</div>;
 }
 export function Bullets({ items }: { items: string[] }) {
   return <ul class="bullets">{items.map((item, index) => <li key={index}><Advice text={item} /></li>)}</ul>;
 }
-/** Facts the user has to check before sending anything. */
 /** Ticks are kept in this browser. `scope` names the document the list belongs to. */
 export function Checklist({ items, scope, class: name }: { items: string[]; scope: string; class?: string }) {
   const key = `checked:${scope}`;
@@ -153,6 +174,7 @@ export function Checklist({ items, scope, class: name }: { items: string[]; scop
     <input type="checkbox" checked={checked.includes(item)} onChange={() => toggle(item)} /><Advice text={item} />
   </label></li>)}</ul>;
 }
+/** Facts the user has to check before sending anything. */
 export function ToConfirm({ items, scope, title = "送る前に確認すること" }: { items: string[]; scope: string; title?: string }) {
   if (!items.length) return null;
   return (

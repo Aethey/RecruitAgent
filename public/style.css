@@ -142,6 +142,14 @@ details > summary { cursor: pointer; }
 .loading { padding: 3rem var(--side); color: var(--ink-2); }
 .skip { position: fixed; left: 1rem; top: -4rem; z-index: 10; background: var(--ground); padding: .5rem 1rem; border: 1px solid var(--ink); }
 .skip:focus { top: 1rem; }
+/* What is playing, above every page. */
+.player { position: fixed; z-index: 30; top: 4.75rem; right: var(--side); width: min(25rem, calc(100vw - 2 * var(--side))); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .85rem; padding: .7rem .6rem .7rem .8rem; background: #5a3040; border: 1px solid var(--edge); border-radius: 1.25rem; box-shadow: 0 .6rem 2rem rgb(0 0 0 / .35); }
+.player-main { width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--orange); border-color: var(--orange); color: var(--ground); }
+.player-wait { width: 2.75rem; height: 2.75rem; border: 2px solid var(--edge); border-top-color: var(--orange); border-radius: 50%; animation: player-wait 1s linear infinite; }
+@keyframes player-wait { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .player-wait { animation: none; } }
+.player-title { font-size: .875rem; font-weight: 600; } .player-title span { margin-left: .75em; font-weight: 400; color: var(--ink-2); }
+.player-words { font-size: .9375rem; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast-area { position: fixed; inset: auto 0 1.5rem; display: grid; justify-items: center; pointer-events: none; z-index: 20; padding-inline: 1rem; }
 .toast { background: var(--ink); color: var(--ground); padding: .65rem 1.5rem; border-radius: 99px; font-size: .9375rem; font-weight: 600; }
 .toast.error { background: var(--alert); color: var(--ground); border-radius: 1.25rem; }

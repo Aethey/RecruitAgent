@@ -1,8 +1,10 @@
 // Typed client for the local server. Every mutation answers with the whole new state.
 import type { z } from "zod";
 import type { AiStatus, Inputs, LoginView, State, TaskInput, TaskName, TaskView } from "../shared/model.ts";
+import type { CodexVoice, ReadingRate } from "../shared/voice.ts";
 
 type In<K extends keyof typeof Inputs> = z.input<(typeof Inputs)[K]>;
+export type VoiceStatus = { available: boolean; /** What the user can do about it. */ reason?: string };
 export type Mutation = { state: State; id?: string };
 
 export class ApiError extends Error {
@@ -70,6 +72,10 @@ export const api = {
   login: (id: string) => request<LoginView>("GET", `/api/ai/login/${p(id)}`),
   answerLogin: (id: string, value: string) => request<LoginView>("POST", `/api/ai/login/${p(id)}`, { value }),
   cancelLogin: (id: string) => request<LoginView>("DELETE", `/api/ai/login/${p(id)}`),
+
+  voice: () => request<VoiceStatus>("GET", "/api/voice"),
+  openVoice: (value: { sdp: string; voice: CodexVoice; rate: ReadingRate }) => request<{ id: string; sdp: string }>("POST", "/api/voice/sessions", value),
+  closeVoice: (id: string) => request<object>("DELETE", `/api/voice/sessions/${p(id)}`),
 
   backupUrl: "/api/backup",
   /** Replaces everything. The server keeps the replaced file next to the data. */

@@ -4,7 +4,8 @@ import { speakingSeconds } from "../shared/learning.ts";
 import { clock, duration } from "./dates.ts";
 import { readLocal, writeLocal } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
-import { allowRemote, AnswerRecorder, installLocalSpeech, remoteAllowed, speechSupport, stopReading, type SpeechSupport } from "./speech.ts";
+import { allowRemote, AnswerRecorder, installLocalSpeech, remoteAllowed, speechSupport, type SpeechSupport } from "./speech.ts";
+import { playRecording, silence } from "./player.tsx";
 import { ErrorText, message } from "./ui.tsx";
 import { VoiceLine, type Sample } from "./voice.tsx";
 
@@ -35,14 +36,13 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   const [answer, setAnswerState] = useState<Saved>(() => readLocal<Saved>(storageKey) ?? { text: "", seconds: 0 });
   const [live, setLive] = useState({ settled: "", interim: "" });
   const [opening, setOpening] = useState("");
-  const [audioUrl, setAudioUrl] = useState("");
+  const [audio, setAudio] = useState<Blob | null>(null);
   const [elapsed, setElapsed] = useState(0);
   /** The microphone's level over time; empty for a typed answer. */
   const samples = useRef<Sample[]>([]);
   const [heard, setHeard] = useState(0);
   const [error, setError] = useState("");
   const recorder = useRef<AnswerRecorder | null>(null);
-  const url = useRef("");
   /** Changes whenever a start that is still waiting must not go on. */
   const attempt = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -50,13 +50,12 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   useEffect(() => { const box = transcript.current; if (box) box.scrollTop = box.scrollHeight; }, [live]);
 
   const setAnswer = (next: Saved) => { setAnswerState(next); writeLocal(storageKey, next.text ? next : undefined); };
-  const setAudio = (next: string) => { if (url.current) URL.revokeObjectURL(url.current); url.current = next; setAudioUrl(next); };
 
   useEffect(() => { void speechSupport().then(setSupport); }, []);
   useEffect(() => {
     const release = () => { attempt.current++; recorder.current?.dispose(); recorder.current = null; };
     addEventListener("pagehide", release);
-    return () => { removeEventListener("pagehide", release); release(); if (url.current) URL.revokeObjectURL(url.current); };
+    return () => { removeEventListener("pagehide", release); release(); };
   }, []);
   useEffect(() => {
     if (phase !== "recording") return;
@@ -82,14 +81,14 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
     // A retake that heard nothing leaves the earlier answer as it was.
     if (result.text.trim()) setAnswer({ text: result.text.trim(), seconds: Math.round(result.seconds) });
     setOpening(result.opening.trim());
-    setAudio(result.audioUrl);
+    setAudio(result.audio);
     if (problem) setError(problem);
     else if (!result.text.trim()) setError("声を聞き取れませんでした。マイクを確認してもう一度話すか、文字で入力してください。");
     else setTimeout(() => textRef.current?.focus({ preventScroll: true }));
   };
   const record = async (local: boolean) => {
-    stopReading();
-    setError(""); setLive({ settled: "", interim: "" }); setElapsed(0); setOpening(""); setAudio("");
+    silence();
+    setError(""); setLive({ settled: "", interim: "" }); setElapsed(0); setOpening(""); setAudio(null);
     samples.current = []; setHeard(0);
     setPhase("starting");
     const next = new AnswerRecorder({
@@ -124,7 +123,7 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
   };
   const send = async () => {
     setPhase("sending"); setError("");
-    try { await onSubmit(answer.text.trim(), answer.seconds); setAnswer({ text: "", seconds: 0 }); setAudio(""); setOpening(""); samples.current = []; setHeard(0); }
+    try { await onSubmit(answer.text.trim(), answer.seconds); setAnswer({ text: "", seconds: 0 }); setAudio(null); setOpening(""); samples.current = []; setHeard(0); }
     catch (reason) { setError(message(reason)); }
     finally { setPhase("idle"); }
   };
@@ -165,9 +164,9 @@ export function Recorder({ draftKey, target, submitLabel, onSubmit, onRecording,
         <p>{opening}</p>
         <p class="note">ここだけ聞いて、結論が伝わりますか。</p>
       </div>}
-      {!recording && audioUrl && <div class="playback">
-        <audio controls src={audioUrl} aria-label="自分の回答を聞く" />
-        <p class="note">録音は保存されず、このページを離れると消えます。</p>
+      {!recording && audio && <div class="playback">
+        <button type="button" class="quiet" onClick={() => void playRecording(audio, answer.text)}><Icon name="speaker" size={18} />自分の録音を聞く</button>
+        <p class="note">録音は保存されません。ページを離れると、再生中のものを除いて消えます。</p>
       </div>}
       <ErrorText text={error} />
 

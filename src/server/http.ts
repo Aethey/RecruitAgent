@@ -5,8 +5,10 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { z } from "zod";
 import { Answer, Application, Experience, Inputs, MAX_ATTEMPTS, type State } from "../shared/model.ts";
+import { CODEX_VOICES, READING_RATES, type CodexVoice, type ReadingRate } from "../shared/voice.ts";
 import { Login } from "./ai/login.ts";
 import type { AI } from "./ai/types.ts";
+import type { Voice } from "./ai/codex-voice.ts";
 import { Coach } from "./coach.ts";
 import { AppError, describe } from "./errors.ts";
 import { readPosting, type PostingReader } from "./posting.ts";
@@ -40,7 +42,11 @@ async function json(request: IncomingMessage): Promise<unknown> {
   return value;
 }
 
-export function createApp({ store, ai, publicDir, reader = readPosting }: { store: Store; ai: AI; publicDir: string; reader?: PostingReader }) {
+/** Without Codex the browser reads with the computer's own voices. */
+const NO_VOICE: Voice = { status: async () => ({ available: false }), open: async () => { throw new AppError(503, "Codexの声は使えません。"); }, end: async () => {}, close: async () => {} };
+const VoiceOffer = z.object({ sdp: z.string().min(1).max(20_000), voice: z.enum(Object.keys(CODEX_VOICES) as [CodexVoice]), rate: z.enum(Object.keys(READING_RATES) as [ReadingRate]) });
+
+export function createApp({ store, ai, publicDir, reader = readPosting, voice = NO_VOICE }: { store: Store; ai: AI; publicDir: string; reader?: PostingReader; voice?: Voice }) {
   const tasks = new Tasks(), login = new Login(ai), coach = new Coach(store, ai, tasks, reader);
 
   /** Applies a change and answers with the new state. */
@@ -164,6 +170,10 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
     ["POST", /^\/api\/ai\/login\/([\w-]+)$/, async ({ request, params: [id] }) => login.answer(id, z.object({ value: z.string().min(1).max(5_000) }).parse(await json(request)).value)],
     ["DELETE", /^\/api\/ai\/login\/([\w-]+)$/, ({ params: [id] }) => login.cancel(id)],
 
+    ["GET", /^\/api\/voice$/, () => voice.status()],
+    ["POST", /^\/api\/voice\/sessions$/, async ({ request }) => { const value = VoiceOffer.parse(await json(request)); return voice.open(value.sdp, value.voice, value.rate); }],
+    ["DELETE", /^\/api\/voice\/sessions\/([\w-]+)$/, async ({ params: [id] }) => { await voice.end(id); return {}; }],
+
     ["GET", /^\/api\/backup$/, async () => new Binary(await promisify(gzip)(JSON.stringify(store.snapshot())), `recruitagent-${localDay()}.json.gz`)],
     ["POST", /^\/api\/restore$/, async ({ request }) => {
       const file = await read(request, MAX_FILE);
@@ -216,7 +226,7 @@ export function createApp({ store, ai, publicDir, reader = readPosting }: { stor
     server,
     async close() {
       login.stop(); server.close(); server.closeAllConnections();
-      await tasks.stop(); await store.flush(); await ai.close();
+      await tasks.stop(); await store.flush(); await ai.close(); await voice.close();
     },
   };
 }

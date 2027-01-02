@@ -1,8 +1,10 @@
 // The app with fictional data and a scripted AI. Nothing is kept after it stops.
+//   VOICE=1 also uses the real voices of Codex, which count towards the plan.
 //   npm run demo                 DEMO=empty npm run demo   (a new user, AI not connected)
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { CodexVoices } from "../src/server/ai/codex-voice.ts";
 import { createApp } from "../src/server/http.ts";
 import { Store } from "../src/server/store.ts";
 import { demoState, emptyState, FakeAI } from "./fixtures.ts";
@@ -14,6 +16,6 @@ const store = new Store(join(dir, "v2.json"));
 await store.load();
 const ai = new FakeAI(Number(process.env.DELAY ?? 2_500));
 ai.connected = !empty;
-const app = createApp({ store, ai, publicDir: resolve(import.meta.dirname, "../public") });
+const app = createApp({ store, ai, publicDir: resolve(import.meta.dirname, "../public"), ...(process.env.VOICE && { voice: new CodexVoices() }) });
 app.server.listen(port, "127.0.0.1", () => console.log(`Demo → http://localhost:${port}`));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void app.close().then(() => rm(dir, { recursive: true, force: true })).then(() => process.exit(0)));

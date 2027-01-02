@@ -12,14 +12,14 @@ import { Icon } from "../icons.tsx";
 import { MemoryMark, SetLine, usePlan, why, practiceHref as answerHref } from "../learning.tsx";
 import { Recorder } from "../recorder.tsx";
 import { go } from "../route.ts";
-import { canRead, onReading, readAloud, readAloudOn, setReadAloud, stopReading } from "../speech.ts";
+import { closePlayer, prepareVoice, readAloud, usePlayer } from "../player.tsx";
+import { readAloudOn, setReadAloud } from "../speech.ts";
 import { mutate, openDialog, quick, startTask, useAppState, useNow, useStore, useTask } from "../store.ts";
 import { TaskStatus } from "../task.tsx";
 import { Advice, ConfirmButton, CopyButton, Prose, ReadButton, useFocusWhenLost } from "../ui.tsx";
 
 export function PracticeSession({ id, recall }: { id: string; /** Opened to answer, not to look back. */ recall: boolean }) {
   const practice = useAppState().practices.find((p) => p.id === id);
-  useEffect(() => stopReading, []);
   if (!practice) return <div class="page narrow"><h1>この練習は見つかりません</h1><p><a href="#/practice">練習へ戻る</a></p></div>;
   return practice.mode === "mock" ? <MockSession practice={practice} /> : <SingleSession practice={practice} recall={recall} />;
 }
@@ -29,8 +29,7 @@ function Bar({ practice: p, center, children }: { practice: Practice; center?: p
 }
 /** What the interviewer is doing, from what the app is doing: nothing here is acted. */
 function useMood(recording: boolean, thinking: boolean): Mood {
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => onReading(setSpeaking), []);
+  const sound = usePlayer(), speaking = sound?.kind === "question" && sound.status === "playing";
   return recording ? "listen" : thinking ? "think" : speaking ? "ask" : "rest";
 }
 /** The stage: the question on the left, the interviewer between, the answer on the right. The practice decides which cat it is, so a reload brings the same one back. A single question is practised for weeks, so there the day counts too. */
@@ -42,15 +41,15 @@ function Stage({ practice, mood, children }: { practice: Practice; mood: Mood; c
 function Question({ text, quiet, recording = false }: { text: string; quiet?: boolean; recording?: boolean }) {
   const title = useFocusWhenLost<HTMLHeadingElement>(text);
   const [on, setOn] = useState(readAloudOn);
-  useEffect(() => { if (on && !quiet) void readAloud(text); }, [text]);
+  useEffect(() => { if (on && !quiet) void readAloud(text, "面接官の質問", "question"); }, [text]);
   return (
     <div class="question">
       <h1 ref={title} tabIndex={-1} class={text.length > 90 ? "longer" : text.length > 36 ? "long" : ""}>{text}</h1>
-      {canRead && <div class="question-tools">
-        <button type="button" class="quiet" disabled={recording} onClick={() => void readAloud(text)}><Icon name="speaker" size={18} />質問を聞く</button>
-        <label class="switch"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.currentTarget.checked); setReadAloud(e.currentTarget.checked); }} />自動で読み上げる</label>
-        <button type="button" class="quiet" disabled={recording} onClick={() => { stopReading(); openDialog("voice"); }}>声を変える</button>
-      </div>}
+      <div class="question-tools">
+        <button type="button" class="quiet" disabled={recording} onClick={() => void readAloud(text, "面接官の質問", "question")}><Icon name="speaker" size={18} />質問を聞く</button>
+        <label class="switch"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.currentTarget.checked); setReadAloud(e.currentTarget.checked); if (!e.currentTarget.checked) closePlayer(); }} />自動で読み上げる</label>
+        <button type="button" class="quiet" disabled={recording} onClick={() => { closePlayer(); openDialog("voice"); }}>声を変える</button>
+      </div>
     </div>
   );
 }
@@ -161,7 +160,7 @@ function SaveImproved({ practice: p, question, text }: { practice: Practice; que
       : answer?.script ? <ConfirmButton harmless label="回答帳の台本にする" question="今の台本を置き換え、下書きに戻します。" confirm="置き換える" onConfirm={save} />
       : <button type="button" onClick={() => void save()}>回答帳に保存</button>}
     <CopyButton text={text} />
-    <ReadButton text={text} label="聞く" />
+    <ReadButton text={text} label="聞く" title="より伝わる形の回答" />
   </div>;
 }
 
@@ -181,6 +180,8 @@ function MockSession({ practice: p }: { practice: Practice }) {
   const [sending, setSending] = useState(false);
   const thinking = sending || next?.status === "running" || reporting?.status === "running";
   const mood = useMood(recording, thinking);
+  const writing = next?.status === "running";
+  useEffect(() => { if (writing) void prepareVoice(); }, [writing]);
   const submit = async (text: string, seconds: number) => {
     setSending(true);
     try { await mutate(() => api.addTurn(p.id, { question: open!.question, answer: text, seconds })); }

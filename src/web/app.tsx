@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { CaptureDialog, ManualDialog } from "./capture.tsx";
 import { ConnectDialog } from "./connect.tsx";
+import { PlayerBar } from "./player.tsx";
 import { VoiceDialog } from "./voice-settings.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { AnswersPage } from "./pages/answers-page.tsx";
@@ -85,6 +86,7 @@ export function App() {
           : <p class="loading" role="status">読み込んでいます</p>}
       </main>
     </div>
+    <PlayerBar />
     {loaded && store.dialog === "capture" && <CaptureDialog />}
     {loaded && store.dialog === "manual" && <ManualDialog />}
     {loaded && store.dialog === "connect" && <ConnectDialog />}

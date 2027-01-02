@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { readLocal, writeLocal, type Draft } from "./drafts.ts";
 import { Icon, type IconName } from "./icons.tsx";
-import { canRead, readAloud, stopReading } from "./speech.ts";
+import { closePlayer, readAloud, usePlayer } from "./player.tsx";
 import { message, notify, useAction, useAppState } from "./store.ts";
 
 /** A heading in the left column and its content on the right: the layout of a 職務経歴書. */
@@ -21,20 +21,10 @@ export function useFocusWhenLost<E extends HTMLElement>(change: unknown) {
   useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }); }, [change]);
   return ref;
 }
-/** Reads a text aloud, and stops when pressed again or when it leaves the page. */
-export function ReadButton({ text, label }: { text: string; label: string }) {
-  const [reading, setReading] = useState(false);
-  const mine = useRef(false);
-  const end = () => { if (mine.current) stopReading(); };
-  useEffect(() => end, []);
-  if (!canRead) return null;
-  const toggle = async () => {
-    if (mine.current) { stopReading(); return; }
-    mine.current = true; setReading(true);
-    await readAloud(text);
-    mine.current = false; setReading(false);
-  };
-  return <button type="button" class="quiet" onClick={() => void toggle()}><Icon name={reading ? "stop" : "speaker"} size={18} />{reading ? "止める" : label}</button>;
+/** Reads a text aloud. The bar at the top then pauses or closes it, on whatever page. */
+export function ReadButton({ text, label, title }: { text: string; label: string; /** What the bar calls it. */ title: string }) {
+  const sound = usePlayer(), mine = sound?.text === text && sound.title === title;
+  return <button type="button" class="quiet" onClick={() => mine ? closePlayer() : void readAloud(text, title)}><Icon name={mine ? "stop" : "speaker"} size={18} />{mine ? "止める" : label}</button>;
 }
 /** AI advice may be Japanese or Chinese; `lang` picks the right glyphs. */
 export function Advice({ text, class: className = "" }: { text: string; class?: string }) {

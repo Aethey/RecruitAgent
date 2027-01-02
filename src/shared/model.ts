@@ -270,6 +270,8 @@ export const Practice = z.object({
   interviewKind: interviewKind.optional(),
   /** Mock interviews only: how many questions in total. */
   plannedTurns: z.number().int().min(1).max(10).default(1),
+  /** Mock interviews from a practice pack: the questions to ask, in order, chosen at the start. Empty when the interviewer asks freely. */
+  questions: z.array(z.string().max(400)).max(10).default([]),
   /** single: one turn per attempt at the same question. mock: one turn per question. */
   turns: z.array(Turn).max(MAX_ATTEMPTS).default([]),
   report: MockReport.extend({ at }).optional(),
@@ -282,8 +284,23 @@ export const Settings = z.object({
   /** Language of advice. Anything to be said or sent is always Japanese. */
   coachLanguage: z.enum(["ja", "zh"]).default("ja"),
   model: z.string().max(150).default(""),
+  /** The practice pack that questions come from; "" for all questions. */
+  practicePackId: z.string().max(80).default(""),
 });
 export type Settings = z.infer<typeof Settings>;
+
+/** A set of questions and experience cards that came in one file. The items themselves live in the answer book and may be in several packs. */
+export const Pack = z.object({
+  id,
+  title: z.string().trim().min(1).max(500),
+  /** Also the `updatedAt` of everything it brought in, until the user changes it. */
+  importedAt: at,
+  answerIds: z.array(id).max(300).default([]),
+  experienceIds: z.array(id).max(100).default([]),
+  /** Those of the above that did not exist before this pack. */
+  addedIds: z.array(id).max(400).default([]),
+});
+export type Pack = z.infer<typeof Pack>;
 
 export const State = z.object({
   version: z.literal(2),
@@ -292,9 +309,36 @@ export const State = z.object({
   answers: z.array(Answer).max(300).default([]),
   applications: z.array(Application).max(500).default([]),
   practices: z.array(Practice).max(2_000).default([]),
+  packs: z.array(Pack).max(200).default([]),
   settings: Settings.prefault({}),
 });
 export type State = z.infer<typeof State>;
+
+// ───────────── Practice pack files ─────────────
+
+/** The file any agent can write from the copied prompt. Status and confirmation are never read from it: only the user decides those. */
+export const PackFile = z.object({
+  format: z.literal("recruit-agent-pack"),
+  version: z.literal(1),
+  title: Pack.shape.title,
+  answers: z.array(Answer.omit({ id: true, status: true, updatedAt: true }).extend({ question: z.string().trim().min(1).max(400) })).max(300).default([]),
+  experiences: z.array(Experience.omit({ id: true, confirmed: true, updatedAt: true }).extend({ title: z.string().trim().max(500).default("") })).max(100).default([]),
+  coachNotes: Profile.shape.coachNotes,
+});
+export type PackFile = z.infer<typeof PackFile>;
+/** What an import would do. `existing` items are kept as they are and only join the pack. */
+export type PackPreview = {
+  title: string;
+  /** A pack with this title is already there. */
+  sameTitle: boolean;
+  answers: { category: AnswerCategory; question: string; existing: boolean }[];
+  experiences: { title: string; company: string; missing: number; existing: boolean }[];
+  /** Items left out because the file has the same question or title twice. */
+  repeated: number;
+  coachNotes: string;
+  /** False when the user has already written notes, which are never replaced. */
+  coachNotesUsed: boolean;
+};
 
 // ───────────── AI outputs that are only proposals ─────────────
 
@@ -400,7 +444,8 @@ export const Inputs = {
   answer: Answer.omit({ id: true, updatedAt: true }).partial(),
   application: Application.omit({ id: true, createdAt: true, updatedAt: true, log: true, interviews: true, analysis: true }).partial(),
   interview: Interview.omit({ id: true, prep: true, debriefReport: true }).partial(),
-  practice: Practice.pick({ mode: true, title: true, applicationId: true, interviewId: true, answerId: true, interviewKind: true, plannedTurns: true }),
+  practice: Practice.pick({ mode: true, title: true, applicationId: true, interviewId: true, answerId: true, interviewKind: true, plannedTurns: true }).extend({ /** Mock interviews only: ask questions from this pack and nothing else. */ packId: id.optional() }),
+  pack: Pack.pick({ title: true }),
   /** Adds a turn (question + answer), or fills the last unanswered mock question. */
   turn: Turn.omit({ feedback: true, at: true }),
   /** Confirmed intake. applicationId "" creates a new application. */

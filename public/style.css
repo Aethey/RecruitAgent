@@ -277,6 +277,24 @@ details > summary { cursor: pointer; }
 .practice-hero .set-list .set-next { font-size: clamp(1.375rem, 2.3vw, 2rem); font-weight: 300; line-height: 1.6; }
 .practice-hero { min-height: min(100dvh, 47rem); }
 .method-link { margin-top: 1.25rem; }
+.method-link { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+.pack-choice { max-width: 32rem; margin-top: 1rem; }
+.pack-choice:empty { display: none; }
+.packs-lead { margin-bottom: 2rem; }
+.packs > li { display: grid; gap: .75rem; padding-block: 1.5rem; }
+.packs > li:first-child { padding-top: 0; }
+.packs > li + li { border-top: 1px solid var(--line); }
+.packs h3, .pack-preview h3 { font-size: 1.25rem; }
+.pack-preview { display: grid; gap: .75rem; }
+.pack-facts { display: flex; flex-wrap: wrap; gap: .25rem 2.5rem; }
+.pack-facts div { display: flex; gap: .75rem; } .pack-facts dt { color: var(--ink-2); }
+.pack-list { max-height: 24rem; overflow-y: auto; border-block: 1px solid var(--line); margin-block: .5rem 1rem; }
+.pack-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem .25rem; }
+.pack-list li + li { border-top: 1px solid var(--line); }
+.pack-list .muted { display: block; font-size: .875rem; }
+.pack-list a { color: inherit; text-decoration: none; } .pack-list a:hover { text-decoration: underline; text-decoration-color: var(--orange); }
+.pack-prompt { max-height: 24rem; overflow-y: auto; border-block: 1px solid var(--line); padding-block: 1rem; margin-top: .5rem; } .pack-prompt .prose { font-size: .875rem; line-height: 1.8; }
+.pack-error p { white-space: pre-wrap; }
 .mock-form { display: grid; gap: 1.35rem; justify-items: start; }
 .mock-form .field { width: 100%; max-width: 32rem; }
 .practice-hero .mock-form { margin-top: 1.5rem; }

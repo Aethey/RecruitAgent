@@ -1,6 +1,6 @@
 // Typed client for the local server. Every mutation answers with the whole new state.
 import type { z } from "zod";
-import type { AiStatus, Inputs, LoginView, State, TaskInput, TaskName, TaskView } from "../shared/model.ts";
+import type { AiStatus, Inputs, LoginView, PackPreview, State, TaskInput, TaskName, TaskView } from "../shared/model.ts";
 import type { CodexVoice, ReadingRate } from "../shared/voice.ts";
 
 type In<K extends keyof typeof Inputs> = z.input<(typeof Inputs)[K]>;
@@ -58,6 +58,12 @@ export const api = {
   /** Mock: fills the last unanswered question. Single: adds an attempt. */
   addTurn: (practiceId: string, value: In<"turn">) => request<Mutation>("POST", `/api/practices/${p(practiceId)}/turns`, value),
   deletePractice: (id: string) => request<Mutation>("DELETE", `/api/practices/${p(id)}`),
+
+  /** What importing the file would do. Changes nothing. */
+  previewPack: (file: Blob) => request<{ preview: PackPreview }>("POST", "/api/packs/preview", file),
+  importPack: (file: Blob) => request<Mutation>("POST", "/api/packs", file),
+  renamePack: (id: string, title: string) => request<Mutation>("PATCH", `/api/packs/${p(id)}`, { title }),
+  deletePack: (id: string) => request<Mutation>("DELETE", `/api/packs/${p(id)}`),
 
   /** Recent tasks, newest first, so a reload can pick up what is still running. */
   tasks: () => request<{ tasks: TaskView[] }>("GET", "/api/tasks"),

@@ -72,7 +72,7 @@ function Words({ label, attempt, longest }: { label: string; attempt: Attempt; l
       <p class="then-time">{turn.seconds ? duration(turn.seconds) : "文字で入力"}</p>
       {turn.seconds > 0 && <span class="then-line" aria-hidden="true"><i style={{ width: `${turn.seconds / longest * 100}%` }} /></span>}
       <Prose text={turn.answer} lang="ja" />
-      <ReadButton text={turn.answer} label="読み上げて聞く" />
+      <ReadButton text={turn.answer} label="読み上げて聞く" title={`${label}の回答`} />
     </div>
   );
 }

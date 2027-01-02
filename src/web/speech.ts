@@ -1,5 +1,8 @@
 // Browser speech: reading questions aloud, turning speech into text, and keeping one recording in memory.
+import type { CodexVoice, ReadingRate } from "../shared/voice.ts";
+import { api, type VoiceStatus } from "./api.ts";
 import { readLocal, writeLocal } from "./drafts.ts";
+import type { Playback } from "./player.tsx";
 
 const LANG = "ja-JP";
 
@@ -13,15 +16,24 @@ export function onLevel(listener: (level: number) => void) { levelListeners.add(
 // ───────────── Reading aloud ─────────────
 
 const synth = typeof speechSynthesis === "undefined" ? null : speechSynthesis;
-export const canRead = Boolean(synth);
-export const readAloudOn = () => canRead && (readLocal<boolean>("read-aloud") ?? true);
-export const setReadAloud = (on: boolean) => { writeLocal("read-aloud", on); if (!on) stopReading(); };
+export const readAloudOn = () => readLocal<boolean>("read-aloud") ?? true;
+export const setReadAloud = (on: boolean) => { writeLocal("read-aloud", on); };
 
-/** How questions are read. Kept in this browser, because the voices belong to it. */
-export type VoiceSettings = { /** Empty: chosen automatically. */ voice: string; rate: number; pitch: number };
-export const DEFAULT_VOICE: VoiceSettings = { voice: "", rate: 1, pitch: 1 };
-export const voiceSettings = (): VoiceSettings => ({ ...DEFAULT_VOICE, ...readLocal<Partial<VoiceSettings>>("voice") });
-export const saveVoice = (next: VoiceSettings) => writeLocal("voice", next);
+/** How texts are read. Kept in this browser, because the computer's voices belong to it. */
+export type VoiceSettings = {
+  /** system without an id: the best one this computer has. */
+  voice: { kind: "codex"; id: CodexVoice } | { kind: "system"; id: string };
+  rate: ReadingRate;
+};
+export const DEFAULT_VOICE: VoiceSettings = { voice: { kind: "codex", id: "himari" }, rate: "normal" };
+export const voiceSettings = (): VoiceSettings => ({ ...DEFAULT_VOICE, ...readLocal<Partial<VoiceSettings>>("reading-voice") });
+export const saveVoice = (next: VoiceSettings) => writeLocal("reading-voice", next);
+let codex: Promise<VoiceStatus> | null = null;
+/** Whether Codex's voices can be used. Asked once; `again` after the user has changed something. */
+export function codexReady(again = false): Promise<VoiceStatus> {
+  if (again) codex = null;
+  return codex ??= api.voice().catch(() => { codex = null; return { available: false }; });
+}
 const japaneseVoices = () => synth?.getVoices().filter((voice) => voice.lang.replace("_", "-") === LANG) ?? [];
 /** Browsers fill their list a moment after the page opens. */
 async function voicesReady(): Promise<void> {
@@ -46,31 +58,30 @@ const byQuality = (a: SpeechSynthesisVoice, b: SpeechSynthesisVoice) => {
     (voice.localService ? 10 : 0) + (HIGH_QUALITY.test(`${voice.name} ${voice.voiceURI}`) ? 5 : 0) + (/kyoko|o-ren|otoya|hattori/i.test(voice.name) ? 2 : 0);
   return score(b) - score(a);
 };
-let reading = 0;
-const readingListeners = new Set<(on: boolean) => void>();
-const announce = (on: boolean) => { for (const listener of readingListeners) listener(on); };
-/** Tells when a voice can really be heard, so the interviewer never pretends to speak. */
-export function onReading(listener: (on: boolean) => void) { readingListeners.add(listener); return () => { readingListeners.delete(listener); }; }
-export async function readAloud(text: string): Promise<void> {
-  if (!synth) return;
-  const turn = ++reading;
-  synth.cancel();
+const SPEED: Record<ReadingRate, number> = { slow: 0.85, normal: 1, fast: 1.25 };
+/** The computer's own voice. Resolves when it can be heard. */
+export async function speakWithSystem(text: string, signal: AbortSignal): Promise<Playback> {
   await voicesReady();
-  if (turn !== reading) return;
+  signal.throwIfAborted();
+  const voices = japaneseVoices().sort(byQuality), { voice: chosen, rate } = voiceSettings();
+  if (!synth || !voices.length) throw new Error("no Japanese voice");
+  synth.cancel(); synth.resume();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = LANG;
-  const { voice: chosen, rate, pitch } = voiceSettings(), voices = japaneseVoices().sort(byQuality);
   // A chosen voice can be missing after a browser or system change.
-  const voice = voices.find((item) => item.voiceURI === chosen) ?? voices[0];
-  utterance.rate = rate; utterance.pitch = pitch;
-  if (voice) utterance.voice = voice;
-  await new Promise<void>((done) => {
-    utterance.onstart = () => { if (turn === reading) announce(true); };
-    utterance.onend = utterance.onerror = () => { if (turn === reading) announce(false); done(); };
+  utterance.lang = LANG; utterance.voice = voices.find((item) => item.voiceURI === chosen.id) ?? voices[0]!; utterance.rate = SPEED[rate];
+  let finished!: () => void;
+  const done = new Promise<void>((resolve) => { finished = resolve; });
+  // cancel() does not clear a pause, and a paused browser would stay silent next time.
+  const stop = () => { synth.cancel(); synth.resume(); finished(); };
+  await new Promise<void>((heard, failed) => {
+    utterance.onstart = () => heard();
+    utterance.onend = () => finished();
+    utterance.onerror = ({ error }) => { failed(new DOMException(error, error === "not-allowed" ? "NotAllowedError" : "AbortError")); finished(); };
+    signal.addEventListener("abort", () => { stop(); failed(new DOMException("stopped", "AbortError")); }, { once: true });
     synth.speak(utterance);
   });
+  return { pause: () => synth.pause(), resume: () => synth.resume(), stop, done };
 }
-export function stopReading() { reading++; synth?.cancel(); announce(false); }
 
 // ───────────── Speech to text ─────────────
 
@@ -115,7 +126,7 @@ const ERRORS: Record<string, string> = {
   "language-not-supported": "このブラウザは日本語の音声認識に対応していません。文字で入力してください。",
 };
 
-export type Recording = { text: string; seconds: number; audioUrl: string; /** What had been said after the first ten seconds. */ opening: string };
+export type Recording = { text: string; seconds: number; audio: Blob | null; /** What had been said after the first ten seconds. */ opening: string };
 export const OPENING_SECONDS = 10;
 type Handlers = { onText: (settled: string, interim: string) => void; onLevel: (level: number) => void; onFail: (message: string) => void };
 
@@ -225,15 +236,15 @@ export class AnswerRecorder {
       this.#recognition!.stop();
     });
     const text = this.#text() + this.#session.interim;
-    const audioUrl = await this.#finishAudio();
+    const audio = await this.#finishAudio();
     this.dispose();
-    return { text, seconds, audioUrl, opening: this.#opening || text };
+    return { text, seconds, audio, opening: this.#opening || text };
   }
-  #finishAudio(): Promise<string> {
+  #finishAudio(): Promise<Blob | null> {
     const recorder = this.#recorder;
-    if (!recorder || recorder.state === "inactive") return Promise.resolve("");
+    if (!recorder || recorder.state === "inactive") return Promise.resolve(null);
     return new Promise((done) => {
-      recorder.onstop = () => done(this.#chunks.length ? URL.createObjectURL(new Blob(this.#chunks, { type: recorder.mimeType })) : "");
+      recorder.onstop = () => done(this.#chunks.length ? new Blob(this.#chunks, { type: recorder.mimeType }) : null);
       recorder.stop();
     });
   }

@@ -1,39 +1,42 @@
-// The interviewer's voice: which one, how fast and how high, with a sample after each change.
+// The interviewer's voice: Codex's natural ones, or what the computer has, with a sample after each change.
 import { useEffect, useState } from "preact/hooks";
-import { canRead, DEFAULT_VOICE, readAloud, saveVoice, stopReading, voiceChoices, voiceSettings, type VoiceSettings as Settings } from "./speech.ts";
+import { CODEX_VOICES, READING_RATES, type CodexVoice, type ReadingRate } from "../shared/voice.ts";
+import { type VoiceStatus } from "./api.ts";
+import { closePlayer, readAloud } from "./player.tsx";
+import { codexReady, saveVoice, voiceChoices, voiceSettings, type VoiceSettings as Settings } from "./speech.ts";
 import { openDialog } from "./store.ts";
-import { Choice, Dialog, ReadButton } from "./ui.tsx";
+import { Choice, Dialog, optionsOf, ReadButton } from "./ui.tsx";
 
 const SAMPLE = "本日はお時間をいただき、ありがとうございます。まずは、自己紹介をお願いします。";
-const RATES = [{ value: "0.85", label: "ゆっくり" }, { value: "1", label: "標準" }, { value: "1.15", label: "少し速い" }, { value: "1.3", label: "速い" }];
-const PITCHES = [{ value: "0.8", label: "低い" }, { value: "1", label: "標準" }, { value: "1.2", label: "高い" }];
+const TITLE = "声の見本";
 
 export function VoiceSettings() {
-  const [voices, setVoices] = useState<Awaited<ReturnType<typeof voiceChoices>> | null>(null);
+  const [voices, setVoices] = useState<Awaited<ReturnType<typeof voiceChoices>>>([]);
+  const [codex, setCodex] = useState<VoiceStatus | null>(null);
   const [settings, setSettings] = useState(voiceSettings);
-  useEffect(() => { void voiceChoices().then(setVoices); return stopReading; }, []);
-  if (!canRead || voices?.length === 0) return <p>このブラウザには日本語の読み上げ音声がありません。質問は画面の文字で読めます。</p>;
-  if (!voices) return <p class="loading" role="status">声を調べています</p>;
+  useEffect(() => { void voiceChoices().then(setVoices); void codexReady().then(setCodex); }, []);
+  const { voice, rate } = settings;
   const change = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next); saveVoice(next);
-    void readAloud(SAMPLE);
+    void readAloud(SAMPLE, TITLE);
   };
-  const chosen = voices.find((voice) => voice.id === settings.voice);
+  const chosen = voices.find(({ id }) => id === voice.id);
   return (
     <div class="voice-settings">
-      <Choice legend="声" value={chosen?.id ?? ""} onValue={(voice) => change({ voice })} options={[{ value: "", label: "おまかせ" }, ...voices.map(({ id, label }) => ({ value: id, label }))]} />
-      {chosen?.remote && <p class="note">この声は、読み上げる文章をブラウザの提供元に送って作られます。送りたくない場合は、ほかの声を選んでください。</p>}
-      <Choice legend="速さ" value={String(settings.rate)} onValue={(rate) => change({ rate: Number(rate) })} options={RATES} />
-      <Choice legend="高さ" value={String(settings.pitch)} onValue={(pitch) => change({ pitch: Number(pitch) })} options={PITCHES} />
-      <div class="actions">
-        <ReadButton text={SAMPLE} label="試しに聞く" />
-        {JSON.stringify(settings) !== JSON.stringify(DEFAULT_VOICE) && <button type="button" class="quiet" onClick={() => change(DEFAULT_VOICE)}>最初の設定に戻す</button>}
-      </div>
-      <p class="note">選ぶとすぐに聞けます。声はこのパソコンに入っているものです。Macでは、システム設定の「アクセシビリティ」にある読み上げの設定から、より自然な日本語の声を追加できます。</p>
+      {codex?.available && <Choice legend="Codexの声" value={voice.kind === "codex" ? voice.id : ""} onValue={(id) => change({ voice: { kind: "codex", id: id as CodexVoice } })} options={optionsOf(CODEX_VOICES)} />}
+      {codex?.available === false && <div><p>{codex.reason ?? "Codexの声を確かめられませんでした。"}</p><div class="actions"><button type="button" class="quiet" onClick={() => { setCodex(null); void codexReady(true).then(setCodex); }}>もう一度確かめる</button></div></div>}
+      {!codex && <p class="loading" role="status">Codexの声を確かめています</p>}
+      {voices.length > 0 && <details class="more" open={codex?.available === false || voice.kind === "system"}><summary>パソコンの声を使う</summary>
+        <Choice legend="パソコンの声" hideLegend value={voice.kind === "system" ? chosen?.id ?? "auto" : ""} onValue={(id) => change({ voice: { kind: "system", id: id === "auto" ? "" : id } })} options={[{ value: "auto", label: "おまかせ" }, ...voices.map(({ id, label }) => ({ value: id, label }))]} />
+        {voice.kind === "system" && chosen?.remote && <p class="note">この声は、読み上げる文章をブラウザの提供元に送って作られます。</p>}
+      </details>}
+      <Choice legend="速さ" value={rate} onValue={(next) => change({ rate: next as ReadingRate })} options={optionsOf(READING_RATES)} />
+      <div class="actions"><ReadButton text={SAMPLE} label="試しに聞く" title={TITLE} /></div>
+      <p class="note">Codexの声は、読み上げる文章をOpenAIに送って作り、ChatGPTのプランの音声の利用枠を使います。一度聞いた文章はこのブラウザに残るので、聞き直しても枠は減りません。つながらないときは、パソコンの声で読みます。</p>
     </div>
   );
 }
 export function VoiceDialog() {
-  return <Dialog title="面接官の声" onClose={() => openDialog(null)}><VoiceSettings /></Dialog>;
+  return <Dialog title="面接官の声" onClose={() => { closePlayer(); openDialog(null); }}><VoiceSettings /></Dialog>;
 }

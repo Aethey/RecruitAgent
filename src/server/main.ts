@@ -2,6 +2,7 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { loadConfig, openBrowser, root, serverPort } from "../../scripts/runtime.mjs";
 import { CodexAI } from "./ai/codex.ts";
+import { CodexVoices } from "./ai/codex-voice.ts";
 import { createApp } from "./http.ts";
 import { Store } from "./store.ts";
 
@@ -11,7 +12,7 @@ const port = serverPort(), dataDir = resolve(root, process.env.DATA_DIR ?? "data
 const store = new Store(resolve(dataDir, "v2.json"));
 await store.load();
 const ai = await CodexAI.create(dataDir, store.snapshot().settings.model);
-const app = createApp({ store, ai, publicDir: resolve(root, "public") });
+const app = createApp({ store, ai, publicDir: resolve(root, "public"), voice: new CodexVoices() });
 app.server.on("error", error => {
   console.error("code" in error && error.code === "EADDRINUSE" ? `ポート ${port} は使用中です。` : error);
   process.exit(1);

@@ -26,7 +26,7 @@ export class CodexAI implements AI {
     const connected = await this.connected();
     if (!connected) { this.models = []; this.catalog = "disconnected"; }
     else if (Date.now() > this.retryAt) await this.load();
-    return { connected, model: this.model?.id ?? "", models: this.models.map(({ id, name }) => ({ id, name })), catalog: this.catalog };
+    return { provider: "codex", connected, model: this.model?.id ?? "", models: this.models.map(({ id, name }) => ({ id, name })), catalog: this.catalog };
   }
   async refresh() { this.retryAt = 0; return this.status(); }
   setModel(id: string) { this.preferred = id; }

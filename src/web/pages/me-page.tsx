@@ -1,11 +1,11 @@
 import { useRef, useState } from "preact/hooks";
 import { COACH_LANGUAGES, type CoachLanguage } from "../../shared/model.ts";
 import { api } from "../api.ts";
-import { ConnectPanel } from "../connect.tsx";
+import { AiConnection } from "../connect.tsx";
 import { formatStamp } from "../dates.ts";
 import { useDraft } from "../drafts.ts";
 import { Icon } from "../icons.tsx";
-import { loadAi, mutate, notify, quick, useAction, useAppState, useStore, useTask } from "../store.ts";
+import { loadAi, mutate, notify, quick, useAction, useAppState, useTask } from "../store.ts";
 import { AiButton, TaskStatus } from "../task.tsx";
 import { VoiceSettings } from "../voice-settings.tsx";
 import { ExperienceCards } from "./experience-cards.tsx";
@@ -85,15 +85,17 @@ function ConditionsSection() {
 }
 function AiSection() {
   const { settings } = useAppState();
-  const { ai } = useStore();
   return (
     <Section title="AI" id="ai">
-      {ai === null ? <p class="muted">接続を確認しています。<button type="button" class="quiet" onClick={() => void loadAi()}>もう一度確認</button></p> : !ai.connected ? <ConnectPanel /> : <>
-        <Mark name="check" tone="good" label="接続済み" />
-        {ai.models.length > 0 ? <SelectField label="モデル" value={settings.model || ai.model} options={ai.models.map((m) => ({ value: m.id, label: m.name }))} onValue={(model) => void quick(() => api.saveSettings({ model }), "モデルを変更しました").then(() => loadAi())} />
-          : <p>モデルの一覧を取得できませんでした。</p>}
-        <div class="actions"><button type="button" class="quiet" onClick={() => void loadAi(api.refreshAi)}>モデルの一覧を更新</button></div>
-      </>}
+      <AiConnection>{(ai) => {
+        const claude = ai.provider === "claude";
+        const choose = (model: string) => void quick(() => api.saveSettings(claude ? { claudeModel: model } : { model }), "モデルを変更しました").then(() => loadAi());
+        return <>
+          {ai.models.length > 0 ? <SelectField label="モデル" value={claude ? ai.model : settings.model || ai.model} options={ai.models.map((m) => ({ value: m.id, label: m.name }))} onValue={choose} />
+            : <p>モデルの一覧を取得できませんでした。</p>}
+          <div class="actions"><button type="button" class="quiet" onClick={() => void loadAi(api.refreshAi)}>{claude ? "接続を確かめ直す" : "モデルの一覧を更新"}</button></div>
+        </>;
+      }}</AiConnection>
     </Section>
   );
 }

@@ -103,9 +103,9 @@ export class FakeAI implements AI {
   queue: string[] = [];
   connected = true;
   model = "demo-model";
-  constructor(private delay = 0) {}
+  constructor(private delay = 0, private provider: AiStatus["provider"] = "codex") {}
   async status(): Promise<AiStatus> {
-    return { connected: this.connected, model: this.connected ? this.model : "", models: this.connected ? [{ id: "demo-model", name: "Demo Model" }, { id: "demo-small", name: "Demo Small" }] : [], catalog: this.connected ? "ready" : "disconnected" };
+    return { provider: this.provider, ...(this.provider === "claude" && { destination: "Anthropic" }), connected: this.connected, model: this.connected ? this.model : "", models: this.connected ? [{ id: "demo-model", name: "Demo Model" }, { id: "demo-small", name: "Demo Small" }] : [], catalog: this.connected ? "ready" : "disconnected" };
   }
   refresh() { return this.status(); }
   setModel(id: string) { this.model = id || "demo-model"; }

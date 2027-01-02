@@ -5,6 +5,7 @@ import {
   type Application, type Interview, type IntakeProposal, type Practice, type State, type TaskName, type TaskResults, type TaskView,
 } from "../shared/model.ts";
 import { lengthRating, MOCK_SECONDS, practises, STARTER_QUESTIONS } from "../shared/learning.ts";
+import type { ChosenAI } from "./ai/choice.ts";
 import type { AI, Effort } from "./ai/types.ts";
 import { AppError } from "./errors.ts";
 import type { PostingReader } from "./posting.ts";
@@ -47,7 +48,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 const answered = (practice: Practice) => practice.turns.filter(t => t.answer);
 
 export class Coach {
-  constructor(private store: Store, private ai: AI, private tasks: Tasks, private readPosting: PostingReader) {}
+  constructor(private store: Store, private ai: ChosenAI, private tasks: Tasks, private readPosting: PostingReader) {}
 
   /** Checks the request at once, then works in the background. */
   start(name: string, body: unknown): TaskView {
@@ -58,7 +59,7 @@ export class Coach {
   }
 
   private ask<T extends z.ZodType>(state: State, schema: T, prompt: string, effort: Effort, signal: AbortSignal) {
-    return askJson(this.ai, schema, { system: systemPrompt(state.settings.coachLanguage), prompt, effort, signal });
+    return askJson(this.ai.current, schema, { system: systemPrompt(state.settings.coachLanguage), prompt, effort, signal });
   }
 
   private work: { [K in TaskName]: (input: z.output<(typeof TaskInputs)[K]>, state: State) => (signal: AbortSignal) => Promise<TaskResults[K]> } = {

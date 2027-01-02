@@ -8,7 +8,7 @@ export class Login {
   private view?: LoginView;
   private controller?: AbortController;
   private answerWith?: (value: string) => void;
-  constructor(private ai: AI) {}
+  constructor(private ai: Pick<AI, "login">) {}
 
   start(): LoginView {
     if (this.view?.status === "pending") return this.view;

@@ -10,6 +10,7 @@ import { ApplicationPage } from "./pages/application-page.tsx";
 import { ApplicationsPage } from "./pages/applications-page.tsx";
 import { MePage } from "./pages/me-page.tsx";
 import { MethodPage } from "./pages/method-page.tsx";
+import { PacksPage } from "./pages/packs-page.tsx";
 import { PracticePage } from "./pages/practice-page.tsx";
 import { PracticeSession } from "./pages/practice-session.tsx";
 import { StartPractice } from "./pages/start-practice.tsx";
@@ -27,7 +28,7 @@ const PLACES: { href: string; label: string; icon: IconName; match: string }[] =
 function page({ parts: [place, id, tab, sub], query }: Route) {
   if (!place) return <TodayPage />;
   if (place === "applications") return id ? <ApplicationPage key={id} id={id} tab={tab ?? ""} sub={sub ?? ""} query={query} /> : <ApplicationsPage />;
-  if (place === "practice") return id === "method" ? <MethodPage /> : id === "start" ? <StartPractice key={query.toString()} query={query} /> : id ? <PracticeSession key={id} id={id} recall={query.has("recall")} /> : <PracticePage key={query.toString()} query={query} />;
+  if (place === "practice") return id === "method" ? <MethodPage /> : id === "packs" ? <PacksPage /> : id === "start" ? <StartPractice key={query.toString()} query={query} /> : id ? <PracticeSession key={id} id={id} recall={query.has("recall")} /> : <PracticePage key={query.toString()} query={query} />;
   if (place === "answers") return id === "experiences" ? <AnswersPage tab="experiences" id={tab ?? ""} /> : <AnswersPage tab="answers" id={id ?? ""} />;
   if (place === "me") return <MePage query={query} />;
   return <div class="page"><h1>ページが見つかりません</h1><p><a href="#/">今日へ戻る</a></p></div>;
@@ -40,7 +41,7 @@ export function App() {
   const traversed = useRef(false);
   const first = useRef(true);
   const place = route.parts[0] ?? "";
-  const focused = place === "practice" && Boolean(route.parts[1]) && route.parts[1] !== "method";
+  const focused = place === "practice" && Boolean(route.parts[1]) && !["method", "packs"].includes(route.parts[1]!);
   const loaded = Boolean(store.state);
 
   // Following a link starts at the top; back and forward keep the browser's position.

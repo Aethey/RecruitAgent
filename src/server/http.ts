@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { z } from "zod";
 import { Answer, Application, Experience, Inputs, MAX_ATTEMPTS, type State } from "../shared/model.ts";
+import { chooseQuestions, packAnswers } from "../shared/packs.ts";
 import { CODEX_VOICES, READING_RATES, type CodexVoice, type ReadingRate } from "../shared/voice.ts";
 import { Login } from "./ai/login.ts";
 import type { AI } from "./ai/types.ts";
@@ -12,7 +13,8 @@ import type { Voice } from "./ai/codex-voice.ts";
 import { Coach } from "./coach.ts";
 import { AppError, describe } from "./errors.ts";
 import { readPosting, type PostingReader } from "./posting.ts";
-import { addInterview, addLog, applyIntake, checkConfirmed, findApplication, findInterview, findPractice, localDay, moveStage, newId, sent, timestamp, withDebriefTime } from "./records.ts";
+import { addInterview, addLog, applyIntake, checkConfirmed, findApplication, findInterview, findPack, findPractice, localDay, moveStage, newId, sent, timestamp, withDebriefTime } from "./records.ts";
+import { importPack, previewPack, readPack, removePack } from "./packs.ts";
 import { resumeText } from "./resume.ts";
 import { Store } from "./store.ts";
 import { Tasks } from "./tasks.ts";
@@ -59,6 +61,9 @@ export function createApp({ store, ai, publicDir, reader = readPosting, voice = 
       const items = state[list] as { id: string }[], index = items.findIndex(item => item.id === id);
       if (index === -1) throw new AppError(404, "すでに削除されています。");
       items.splice(index, 1);
+      if (list === "answers" || list === "experiences") for (const pack of state.packs) {
+        for (const key of ["answerIds", "experienceIds", "addedIds"] as const) pack[key] = pack[key].filter(other => other !== id);
+      }
     });
   }
   function edit<T extends { id: string; updatedAt: string }>(items: T[], id: string, value: Partial<T>) {
@@ -137,8 +142,13 @@ export function createApp({ store, ai, publicDir, reader = readPosting, voice = 
     })],
 
     ["POST", /^\/api\/practices$/, async ({ request }) => {
-      const value = Inputs.practice.parse(await json(request));
-      return change(s => { const id = newId(); s.practices.push({ ...value, id, turns: [], createdAt: timestamp(), updatedAt: timestamp() }); return id; });
+      const { packId, ...value } = Inputs.practice.parse(await json(request));
+      return change(s => {
+        const id = newId(), questions = value.mode === "mock" && packId ? chooseQuestions(packAnswers(s, findPack(s, packId)), value.plannedTurns) : [];
+        if (value.mode === "mock" && packId && !questions.length) throw new AppError(400, "この練習パックには、面接で出せる質問がありません。");
+        s.practices.push({ ...value, plannedTurns: questions.length || value.plannedTurns, questions, id, turns: [], createdAt: timestamp(), updatedAt: timestamp() });
+        return id;
+      });
     }],
     ["POST", /^\/api\/practices\/([\w-]+)\/turns$/, async ({ request, params: [id] }) => {
       const value = Inputs.turn.parse(await json(request));
@@ -157,6 +167,12 @@ export function createApp({ store, ai, publicDir, reader = readPosting, voice = 
       });
     }],
     ["DELETE", /^\/api\/practices\/([\w-]+)$/, ({ params: [id] }) => remove("practices", id)],
+
+    // The file goes through the same check twice: to show what it would do, and to do it.
+    ["POST", /^\/api\/packs\/preview$/, async ({ request }) => ({ preview: previewPack(store.snapshot(), readPack(await read(request, MAX_FILE))) })],
+    ["POST", /^\/api\/packs$/, async ({ request }) => { const file = readPack(await read(request, MAX_FILE)); return change(s => importPack(s, file)); }],
+    ["PATCH", /^\/api\/packs\/([\w-]+)$/, async ({ request, params: [id] }) => { const { title } = Inputs.pack.parse(await json(request)); return change(s => { findPack(s, id).title = title; }); }],
+    ["DELETE", /^\/api\/packs\/([\w-]+)$/, ({ params: [id] }) => change(s => { removePack(s, id); })],
 
     ["GET", /^\/api\/tasks$/, () => ({ tasks: tasks.list() })],
     ["POST", /^\/api\/tasks\/(\w+)$/, async ({ request, params: [name] }) => ({ task: coach.start(name, await json(request)) })],

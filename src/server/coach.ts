@@ -135,7 +135,8 @@ export class Coach {
       if (!open && practice.turns.length >= practice.plannedTurns) throw new AppError(409, "予定した質問はすべて終わっています。");
       return async signal => {
         if (open) return { question: open.question };
-        const { question } = await this.ask(state, MockQuestion, ask.mockNext(state, practice.interviewKind ?? interview?.kind ?? "first", practice.turns, practice.plannedTurns, app, interview), "low", signal);
+        // A pack decides its questions at the start, so there is nothing to ask the AI and nothing from outside the pack.
+        const { question } = practice.questions.length ? { question: practice.questions[practice.turns.length] } : await this.ask(state, MockQuestion, ask.mockNext(state, practice.interviewKind ?? interview?.kind ?? "first", practice.turns, practice.plannedTurns, app, interview), "low", signal);
         await this.onPractice(practiceId, p => { p.turns.push({ question, answer: "", seconds: 0, peeked: false, at: "" }); });
         return { question };
       };

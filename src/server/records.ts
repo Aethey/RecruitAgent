@@ -16,6 +16,7 @@ function found<T>(value: T | undefined, what: string): T {
 export const findApplication = (state: State, id: string) => found(state.applications.find(a => a.id === id), "応募先");
 export const findInterview = (app: Application, id: string) => found(app.interviews.find(i => i.id === id), "面接");
 export const findPractice = (state: State, id: string) => found(state.practices.find(p => p.id === id), "練習の記録");
+export const findPack = (state: State, id: string) => found(state.packs.find(p => p.id === id), "練習パック");
 
 /**
  * Only the fields that were actually sent. Zod fills defaults even for absent

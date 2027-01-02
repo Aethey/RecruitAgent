@@ -2,8 +2,10 @@
 import { useState } from "preact/hooks";
 import { type Answer } from "../shared/model.ts";
 import { DAILY_QUESTIONS, DIMENSIONS, memoryOf, mockResults, practicePlan, progressOf, SETTLED, type Attempt, type Dimension, type Memory, type MockResult, type PlanItem } from "../shared/learning.ts";
+import { chosenPack, packAnswers } from "../shared/packs.ts";
 import { daysFrom, duration, formatDate, localDay } from "./dates.ts";
 import { Icon } from "./icons.tsx";
+import { PackNote } from "./packs.tsx";
 import { useAppState, useNow } from "./store.ts";
 import { Prose, ReadButton } from "./ui.tsx";
 
@@ -14,8 +16,10 @@ export function why({ memory: { last } }: PlanItem, now: Date): string {
   const days = last ? -daysFrom(now, last) : 0;
   return !last ? "はじめて" : days <= 1 ? "昨日の復習" : `${days}日ぶりの復習`;
 }
-export function usePlan() {
-  const state = useAppState(), now = useNow();
+/** Only from the chosen practice pack, unless `everything` is asked for. */
+export function usePlan(everything = false) {
+  const all = useAppState(), now = useNow(), pack = everything ? undefined : chosenPack(all);
+  const state = pack ? { ...all, answers: packAnswers(all, pack) } : all;
   const plan = practicePlan(state, now), total = plan.doneToday + plan.items.length;
   const later = state.answers.filter((a) => a.category !== "reverse").map((a) => memoryOf(a, state, now).due).filter((due): due is Date => Boolean(due && daysFrom(now, due) > 0));
   return { ...plan, now, total, next: later.sort((a, b) => a.getTime() - b.getTime())[0] ?? null };
@@ -26,7 +30,7 @@ export function SetLine({ done, total }: { done: number; total: number }) {
 }
 export function TodaySet({ primary, skipFirst }: { primary?: boolean; /** The first question is already shown above. */ skipFirst?: boolean }) {
   const { items, doneToday, waiting, total, next, now } = usePlan();
-  if (!total) return null;
+  if (!total) return primary ? <p>{next ? `今日の復習はありません。次は${short(next)}に戻ってきます。` : "出題できる質問がありません。"}</p> : <PackNote />;
   const rest = skipFirst ? items.slice(1) : items;
   return (
     <div class="today-set">
@@ -38,6 +42,7 @@ export function TodaySet({ primary, skipFirst }: { primary?: boolean; /** The fi
       </li>)}</ol>}
       {primary && items[0] && <a class="button primary big" href={practiceHref(items[0].answer)}><Icon name="practice" />{doneToday ? "続きを練習する" : "練習を始める"}</a>}
       {waiting > 0 && <p class="note">ほかにも復習できる質問が{waiting}問あります。明日以降に少しずつ出てきます。</p>}
+      {!primary && <PackNote />}
     </div>
   );
 }
@@ -95,7 +100,7 @@ function Mocks({ results }: { results: MockResult[] }) {
 export function Progress() {
   const state = useAppState(), now = useNow();
   const { counts, comparisons, dimensions } = progressOf(state, now);
-  const { next } = usePlan();
+  const { next } = usePlan(true);
   const [chosen, setChosen] = useState("");
   const shown = comparisons.find((c) => c.answer.id === chosen) ?? comparisons[0];
   const all = counts.new + counts.learning + counts.settled, mocks = mockResults(state.practices);

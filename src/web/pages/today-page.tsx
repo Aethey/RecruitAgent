@@ -6,6 +6,7 @@ import { clock, daysFrom, duration, formatDate, hasTime, relativeDay, toDate, we
 import { Companion, useNewForm } from "../companion.tsx";
 import { Icon } from "../icons.tsx";
 import { practiceHref, SetLine, TodaySet, usePlan, why } from "../learning.tsx";
+import { PackNote } from "../packs.tsx";
 import { ACTIVE_STAGES, bySoonest } from "../pipeline.ts";
 import { openDialog, useAppState, useNow, useStore } from "../store.ts";
 import { Flow, signalOf, Strand } from "../strand.tsx";
@@ -111,6 +112,7 @@ function FocusQuestion({ plan }: { plan: ReturnType<typeof usePlan> }) {
       <h2 class={item.answer.question.length > 34 ? "asks long" : "asks"}>{item.answer.question}</h2>
       <p>{why(item, plan.now)}。{duration(item.answer.targetSeconds)}を目安に、見ないで答えてみましょう。</p>
       <div class="focus-go"><a class="button primary big" href={practiceHref(item.answer)}><Icon name="practice" />声に出して答える</a><Flow /></div>
+      <PackNote />
     </section>
   );
 }

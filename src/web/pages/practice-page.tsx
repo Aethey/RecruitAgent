@@ -5,6 +5,8 @@ import { formatDate, formatStamp } from "../dates.ts";
 import { Companion, useNewForm } from "../companion.tsx";
 import { Icon } from "../icons.tsx";
 import { Progress, TodaySet } from "../learning.tsx";
+import { PackChoice } from "../packs.tsx";
+import { askable, chosenPack, packAnswers } from "../../shared/packs.ts";
 import { isUpcoming } from "../pipeline.ts";
 import { go } from "../route.ts";
 import { mutate, useAction, useAppState, useNow } from "../store.ts";
@@ -23,8 +25,8 @@ export function PracticePage({ query }: { query: URLSearchParams }) {
         <Companion form={form} />
         <div class="hero-text">
           <h1 class="display">{preset ? "模擬面接" : "練習"}</h1>
-          {preset ? <Mock preset={preset} /> : <TodaySet primary />}
-          <p class="method-link"><a class="text-link" href="#/practice/method">この練習のしくみ</a></p>
+          {preset ? <Mock preset={preset} /> : <><div class="pack-choice"><PackChoice /></div><TodaySet primary /></>}
+          <p class="method-link"><a class="text-link" href="#/practice/method">この練習のしくみ</a><a class="text-link" href="#/practice/packs">練習パック{state.packs.length ? "の管理" : "を取り込む"}</a></p>
         </div>
       </div>
       <div class="page">
@@ -43,15 +45,16 @@ function Single() {
   const [custom, setCustom] = useState("");
   const [source, setSource] = useState("answers");
   const preps = state.applications.flatMap((a) => a.interviews.filter((i) => i.prep && isUpcoming(i, now)).map((i) => ({ a, i })));
+  const pack = chosenPack(state), answers = (pack ? packAnswers(state, pack) : state.answers).filter((a) => a.category !== "reverse");
   const prep = preps.find(({ i }) => i.id === source);
   const start = (params: Record<string, string>) => `#/practice/start?${new URLSearchParams(params)}`;
   return (
     <Section title="自分で選んで練習">
-      {(state.answers.length > 0 || preps.length > 0) && <details class="picker"><summary>質問を選ぶ</summary>
-        {preps.length > 0 && <SelectField label="質問の出どころ" value={source} onValue={setSource} options={[{ value: "answers", label: "回答帳" }, ...preps.map(({ a, i }) => ({ value: i.id, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}の想定質問` }))]} />}
+      {(answers.length > 0 || preps.length > 0) && <details class="picker"><summary>質問を選ぶ</summary>
+        {preps.length > 0 && <SelectField label="質問の出どころ" value={source} onValue={setSource} options={[{ value: "answers", label: pack ? pack.title : "回答帳" }, ...preps.map(({ a, i }) => ({ value: i.id, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}の想定質問` }))]} />}
         <ul class="question-list">{prep
           ? prep.i.prep!.questions.map((q, n) => <li key={n}><a href={start({ q: q.question, application: prep.a.id, interview: prep.i.id })}>{q.question}</a></li>)
-          : state.answers.filter((a) => a.category !== "reverse").map((a) => <li key={a.id}><a href={start({ answer: a.id })}>{a.question}<span class="muted">{ANSWER_CATEGORIES[a.category]}</span></a></li>)}</ul>
+          : answers.map((a) => <li key={a.id}><a href={start({ answer: a.id })}>{a.question}<span class="muted">{ANSWER_CATEGORIES[a.category]}</span></a></li>)}</ul>
       </details>}
       <form class="with-button" onSubmit={(e) => { e.preventDefault(); if (custom.trim()) go(start({ q: custom.trim() })); }}>
         <TextField label="質問を自分で書く" maxLength={400} placeholder="例：チームで意見が割れたとき、どうしましたか" value={custom} onValue={setCustom} />
@@ -72,10 +75,13 @@ function Mock({ preset }: { preset: string }) {
   const [turns, setTurns] = useState("5");
   const chosen = upcoming.find((u) => u.value === target);
   const company = chosen?.a ?? others.find((o) => o.value === target)?.a;
+  const pack = chosenPack(state), able = pack && askable(packAnswers(state, pack));
+  const most = able ? able.questions.length + able.closing.length : Infinity;
+  const packHint = !pack ? "練習パックを選ぶと、その中の質問だけを尋ねます。" : !most ? "このパックには、面接で出せる質問がありません。" : `このパックの質問だけを尋ねます。答えに応じた掘り下げはありません。${most < Number(turns) ? `全部で${most}問です。` : ""}`;
   const start = () => run(async () => {
     const actual = chosen?.i.kind ?? kind;
     const { id, state: next } = await mutate(() => api.createPractice({
-      mode: "mock", title: `${company ? `${company.company} ` : ""}${INTERVIEW_KINDS[actual]}`, plannedTurns: Number(turns),
+      mode: "mock", title: `${company ? `${company.company} ` : ""}${INTERVIEW_KINDS[actual]}${pack ? `（${pack.title}）` : ""}`.slice(0, 500), plannedTurns: Number(turns), packId: pack?.id,
       applicationId: company?.id, interviewId: chosen?.i.id, interviewKind: actual,
     }));
     go(`#/practice/${encodeURIComponent(id ?? next.practices.at(-1)!.id)}`);
@@ -86,9 +92,10 @@ function Mock({ preset }: { preset: string }) {
         ...upcoming.map(({ a, i, value }) => ({ value, label: `${a.company} ${INTERVIEW_KINDS[i.kind]}${i.at ? ` ${formatDate(i.at)}` : ""}` })),
         ...others.map(({ a, value }) => ({ value, label: a.company })), { value: "", label: "会社を決めずに練習する" }]} />
       {!chosen && <SelectField label="面接の種類" value={kind} onValue={(next) => setKind(next as InterviewKind)} options={optionsOf(INTERVIEW_KINDS)} />}
+      <PackChoice all="すべて（面接官が自由に尋ねる）" hint={packHint} />
       <Choice legend="質問の数" value={turns} onValue={setTurns} options={[{ value: "3", label: "3問（約5分）" }, { value: "5", label: "5問（約10分）" }, { value: "8", label: "8問（約15分）" }]} />
       <ErrorText text={error} />
-      <div class="actions"><button type="button" class={preset ? "primary big" : "big"} disabled={busy} onClick={() => void start()}><Icon name="practice" />{busy ? "準備しています" : "面接を始める"}</button></div>
+      <div class="actions"><button type="button" class={preset ? "primary big" : "big"} disabled={busy || !most} onClick={() => void start()}><Icon name="practice" />{busy ? "準備しています" : "面接を始める"}</button></div>
     </div>
   );
 }

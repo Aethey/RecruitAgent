@@ -1,164 +1,172 @@
-import type { AI, AIImage, AIMode, LoginInteraction } from '../src/shared/ai/types.ts';
-import type { InterviewSources } from "../src/features/interview/sources.ts";
-import type { JobReader } from "../src/features/interview/job-import.ts";
+// A fictional candidate and a scripted AI, for tests and `npm run demo`.
+import { setTimeout as sleep } from "node:timers/promises";
+import type { z } from "zod";
+import { State, type AiStatus, type AnswerDraft, type DebriefReport, type Feedback, type Intake, type InterviewPrep, type JobAnalysis, type JobDocuments, type MockReport, type ProfileDraft, type ReplyDraft, type ResumeReview } from "../src/shared/model.ts";
+import type { AI, LoginEvents } from "../src/server/ai/types.ts";
 
-export const fakeInterviewSources: InterviewSources = {
-  async status() { return { available: true, files: ["测试简历.pdf", "questions/通用技术.md"] }; },
-  async load() { return [
-    { id: "resume-test", title: "测试简历 · 项目经历", kind: "resume", content: "【隔离测试资料】支付应用 BLoC 重构；本人整理共通与个别状态，View 发出 Intent。未记录量化效果。" },
-    { id: "study-test", title: "测试资料 · 状态建模知识", kind: "study", content: "【学习案例】Payment Attempt 与 Subscription 有不同时间尺度，不代表已经投入生产。" },
-  ]; },
-};
-export const fakeJobReader: JobReader = async url => {
-  if (url.includes("unavailable")) throw new Error("PRIVATE_NETWORK_ERROR");
-  return { title: `测试职位来源 ${new URL(url).pathname}`, content: "【隔离测试职位正文】Mobile Engineer，Kotlin 与 Flutter 开发、SDK 集成、代码审查与测试，团队协作。" };
-};
+const DAY = 86_400_000;
+const pad = (n: number) => String(n).padStart(2, "0");
+const day = (offset: number, now = new Date()) => { const d = new Date(now.getTime() + offset * DAY); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const iso = (offset: number) => new Date(Date.now() + offset * DAY).toISOString();
 
-// Isolated test data. This gateway is never imported by the application entrypoint.
-export const sampleProblem = {
-  title: "最长连续递增片段", description: "给定一个整数数组 nums，返回其中最长的连续严格递增片段的长度。空数组返回 0。连续片段中的元素必须相邻。",
-  examples: [{ input: "nums = [1, 3, 5, 4, 7]", output: "3", explanation: "[1, 3, 5] 是长度为 3 的连续严格递增片段。" }, { input: "nums = []", output: "0", explanation: "空数组没有片段。" }],
-  constraints: ["0 ≤ nums.length ≤ 100000", "-1000000000 ≤ nums[i] ≤ 1000000000"],
-  starterCode: "function longestIncreasingRun(nums) {\n  // TODO: 写下你的思路\n}\n",
+export const resume = `職務経歴書　氏名：佐藤 健（架空の人物）
+職務要約
+モバイルアプリ開発に約9年従事。予約サービスのアプリで開発リーダーを担当し、通信が不安定な場所でも予約が重複しない同期の仕組みを設計した。
+職歴
+2023年4月～2026年8月 サンプル予約株式会社 モバイル開発リーダー（3名）
+オフライン予約の同期設計、リリース手順の整備、Flutter への段階移行を担当。
+2018年4月～2023年3月 例示ソフト株式会社 Android エンジニア
+健康記録アプリの開発。BLE 機器連携を担当。
+資格：応用情報技術者（2020年）`;
+
+export const posting = `モバイルエンジニア（リード候補）
+会社: 架空フードテック株式会社
+仕事内容: 飲食店向け注文アプリの設計・開発。Flutter への移行方針の策定、チームの技術的な意思決定。
+必須: モバイルアプリの開発経験5年以上、Flutter での商用開発経験、設計レビューの経験
+歓迎: 決済機能の開発経験、BLE 機器との連携経験、チームのリード経験
+年収: 700万円〜950万円　勤務地: 東京（週2日出社）`;
+
+export const analysis: JobAnalysis = {
+  verdict: "apply",
+  reason: "必須の3点すべてに根拠があり、移行を主導した経験がこの求人の中心課題と重なります。決済の経験がないことだけ、準備が必要です。",
+  requirements: [
+    { text: "モバイルアプリの開発経験5年以上", level: "must", match: "strong", evidence: "2018年から約9年、Android と Flutter で開発", advice: "年数より、オフライン同期を設計した一例に絞って話す。" },
+    { text: "Flutter での商用開発経験", level: "must", match: "strong", evidence: "予約アプリを Flutter へ段階的に移行", advice: "全面書き換えを選ばなかった理由まで話す。" },
+    { text: "設計レビューの経験", level: "must", match: "unknown", evidence: "", advice: "レビューで設計を変えた例があるか、面接前に一つ思い出しておく。" },
+    { text: "決済機能の開発経験", level: "want", match: "gap", evidence: "", advice: "経験はないと先に伝え、予約の重複防止と共通する「再試行しても一度だけ処理する」考え方を説明する。" },
+    { text: "BLE 機器との連携経験", level: "want", match: "partial", evidence: "健康記録アプリで BLE 機器連携を担当", advice: "注文端末やプリンターとの接続に置き換えて話す。" },
+  ],
+  appeal: ["通信が不安定な店舗でも止まらない設計。オフライン予約の同期を設計した経験が、注文アプリにそのまま生きる。", "止めずに進める Flutter 移行。画面単位で移行し、リリースを続けた。", "3名のチームで、規約とリリース手順を整えた経験。"],
+  concerns: [{ concern: "決済の経験がない", response: "決済そのものの経験はありません。ただ、予約の二重登録を防ぐため、再送しても一度だけ処理する仕組みを設計しました。" }],
+  conditions: ["年収: 希望の範囲内（700万〜950万円）", "働き方: 週2日出社。希望は週1日まで。相談できるか確認する", "フレックス: 記載なし。面談で確認"],
+  questionsToAsk: ["Flutter への移行は、いまどの画面まで進んでいますか。", "注文が集中する時間帯の障害は、どのように検知していますか。"],
 };
-export const sampleHint = { observation: "你已经记录了当前长度，但片段中断时 current 仍然沿用旧值。", question: "当 nums[i] 不大于前一个数时，新的片段应从哪个长度开始？", checkpoint: "手动跟踪 [1, 2, 1, 2, 3]，观察遇到第二个 1 时 current 的变化。" };
-export const sampleReview = {
-  verdict: "promising", score: 68, dimensions: { correctness: 55, complexity: 90, edgeCases: 45, clarity: 82 },
-  summary: "当前实现遍历一次数组，复杂度方向合理；连续片段中断时的状态重置还需要检查。这是静态评估，未运行代码。",
-  strengths: ["用 current 和 longest 表达局部状态与全局结果。"], gaps: ["空数组与下降元素处的状态转换尚不完整。"], nextSteps: ["分别用空数组和包含下降元素的输入手动跟踪状态。"],
+export const documents: JobDocuments = {
+  motivation: "飲食店向け注文アプリを、営業を止めずに Flutter へ移行するという課題に関心を持ちました。前職の予約アプリでも、利用中のお客様に影響を出さないことを最優先に、画面単位での段階移行を設計し、3名のチームで進めました。\n\nまた、通信が不安定な場所で予約が重複する問題に対し、再送しても一度だけ処理される同期の仕組みを設計しました。混雑時の店舗でも注文を確実に届けるために、この経験を生かせると考えています。\n\n入社後は、まず現在の移行状況と障害の傾向を把握し、影響の小さい画面から移行の型を作ることに取り組みたいです。",
+  summary: "モバイルアプリ開発に約9年従事し、直近は予約アプリの開発リーダーとして、Flutter への段階移行とオフライン同期の設計を担当しました。",
+  message: "はじめまして。佐藤と申します。営業を止めずに Flutter へ移行するという課題に関心を持ちました。前職で同様の段階移行を担当しており、お役に立てると考えています。まずは現在の状況を伺えますと幸いです。",
+  resumeEdits: [{ section: "サンプル予約株式会社", before: "オフライン予約の同期設計、リリース手順の整備、Flutter への段階移行を担当。", after: "Flutter への段階移行を主導。リリースを止めずに移行するため、画面単位の切り替えを設計。あわせてオフライン予約の同期を設計した。", reason: "求人の中心課題である移行を最初に見せる。" }],
+  toConfirm: ["移行した画面の数と期間", "「主導」と書ける範囲（方針を決めたのは本人か）"],
 };
-export const sampleAnalysis = {
-  summary: "目前只有一道数组题的静态评估，初步体现出线性遍历和状态记录的思路。样本不足，不能据此推断其他题型的掌握情况。",
-  strengths: ["在《最长连续递增片段》中，能区分局部状态和全局结果。"], gaps: ["片段中断和空输入仍需巩固；其他题型缺少记录。"], nextSteps: ["先手动跟踪含下降元素的输入，再独立练习一道简单数组题。"],
+export const prep: InterviewPrep = {
+  focus: "技術的な意思決定を任せられるかを確かめる面接です。背景から話し始めず、判断とその理由を先に伝えてください。",
+  introduction: "佐藤と申します。モバイルアプリの設計と開発を軸に、約9年取り組んできました。直近は予約アプリの開発リーダーとして、リリースを止めずに Flutter へ移行する方針を立て、3名のチームで進めました。通信が切れても予約が重複しない同期の設計も担当しています。御社の注文アプリも、営業中に止められないという点で近い課題があると感じ、応募しました。本日はよろしくお願いいたします。",
+  questions: [
+    { question: "なぜ一度に書き換えず、段階的に移行したのですか。", why: "リスクと速度の判断を見る", points: ["結論：リリースを止めないため", "画面単位で切り替え、戻せるようにした", "代償：二つの実装を保守する期間が生まれた"] },
+    { question: "オフラインで登録した予約が競合したら、どう解決しますか。", why: "設計の深さを見る", points: ["サーバーを正とする", "再送には同じ識別子を使う"] },
+    { question: "決済の経験はありますか。", why: "不足している経験への向き合い方を見る", points: ["経験はないと先に答える", "二重処理の防止という共通点を説明する"] },
+  ],
+  questionsToAsk: ["このポジションに、最初の3か月で期待されることは何ですか。"],
+  checklist: ["移行の前後で変わった数字を一つ確認する", "注文アプリを店舗で一度使ってみる"],
 };
-export const sampleCompression={summary:"结论应放在开头。",relevance:"与问题相关。",conciseness:"背景可缩短。",fidelity:"保留本人行动与验证，不编造效果。",cuts:[],missing:["验证依据"],keywords:["結論","本人の行動","検証方法"],comparison:"压缩后保留行动，仍需说明验证。"};
-export const sampleScenario={title:"旧请求覆盖新状态 · 隔离测试",description:"两个异步请求按不同顺序完成时，页面偶尔显示旧内容。",symptoms:["先发出的请求后完成时，旧结果覆盖新结果。"],expected:"只接受最近一次请求的结果。",requirements:["Dart 3 标准库；隔离教学数据。"],faultyCode:"class Loader {\n  String value = '';\n  Future<void> load(Future<String> result) async {\n    value = await result;\n  }\n}\n",cases:[{input:"后请求先完成",expected:"保持后请求结果"},{input:"只有一次请求",expected:"显示请求结果"}],reference:{cause:"没有请求序号检查。",fixedCode:"class Loader {\n  int epoch = 0;\n  String value = '';\n  Future<void> load(Future<String> result) async {\n    final token = ++epoch;\n    final next = await result;\n    if (token == epoch) value = next;\n  }\n}\n",explanation:"序号在发起时记录，完成时仅提交最新请求。",checks:["后请求先完成再完成前请求。","正常单请求成功。"]}};
-export const sampleDiagnosisReview={summary:"这是静态检查，没有执行代码。",cause:"正确定位完成顺序与状态覆盖。",repair:"请求序号阻止旧结果提交。",validation:"仍应验证异常与取消。",strengths:["说明了竞态触发条件。"],gaps:["异常路径需补充。"],nextSteps:["补充失败请求后旧请求完成的场景。"]};
+export const feedback: Feedback = {
+  headline: "最初の一文で「リリースを止めないためです」と答え、背景はそのあとに一文だけ足しましょう。",
+  scores: { conclusion: "poor", specificity: "good", length: "fair", japanese: "good" },
+  good: ["「画面ごとに切り替えた」と、自分の行動が具体的に伝わっています。"],
+  improve: ["「もともとチームには…」から始まり、答えが出るまでに時間がかかっています。", "移行期間の負担にも触れると、判断の説得力が増します。"],
+  phrases: [{ before: "やらせていただいておりました", after: "担当していました" }],
+  improved: "リリースを止めないためです。予約は毎日使われるため、全面的な書き換えで数か月更新できないのは避けるべきだと考えました。そこで画面単位で切り替え、問題があれば元に戻せる形にしました。二つの実装を保守する負担はありましたが、移行中も毎月リリースを続けられました。",
+  followUp: "二つの実装を保守する負担は、どう抑えましたか。",
+};
+export const mockReport: MockReport = {
+  overall: "次の選考に進めたいと感じます。設計の判断に自分の言葉で理由を付けられていました。ただし、結論が出るまでが長く、質問と答えの対応が分かりにくい場面がありました。",
+  strengths: ["移行の判断理由が具体的でした。"],
+  priorities: [{ issue: "結論が後半に出る", practice: "同じ質問に、最初の一文だけで答える練習を3回行う。" }],
+  turns: [{ comment: "経歴の時系列になっています。応募先に合う経験から始めましょう。", improved: prep.introduction, scores: { conclusion: "fair", specificity: "good", length: "fair", japanese: "good" } }],
+};
+export const debriefReport: DebriefReport = {
+  summary: "移行の進め方は伝わっています。決済の質問で、経験がないことを認めるまでに時間がかかりました。",
+  likelyConcerns: ["決済のような失敗できない処理を任せられるか"],
+  toPrepare: [{ question: "決済の経験はありますか。", advice: "「ありません」を最初に言う。", improved: "決済そのものの経験はありません。近い経験として、予約の二重登録を防ぐ仕組みを設計しました。再送しても一度だけ処理されるように、端末側で識別子を付けています。" }],
+  nextSteps: ["二次面接の前に、冪等性の考え方を一分で説明できるようにする"],
+};
+export const review: ResumeReview = {
+  overall: "移行とオフライン設計の強みは伝わります。一方で、成果の規模が分からず、リーダーとしての判断が見えにくい状態です。",
+  issues: [
+    { priority: "high", section: "サンプル予約株式会社", issue: "利用者の規模がなく、設計の難しさが伝わりません。", suggestion: "公開できる範囲で、月間の予約数か利用店舗数を教えてください。" },
+    { priority: "medium", section: "職務要約", issue: "退職後の期間の説明がありません。", suggestion: "離職後に取り組んでいることを一文で加える。" },
+    { priority: "low", section: "資格", issue: "取得月がありません。", suggestion: "「2020年〇月」のように月まで書く。" },
+  ],
+};
+const intake: Intake = {
+  kind: "posting", summary: "架空フードテックのモバイルエンジニア（リード候補）の求人票", company: "架空フードテック株式会社", role: "モバイルエンジニア（リード候補）", channel: "", salary: "700万円〜950万円", location: "東京（週2日出社）",
+  applicationId: "", stage: "interested", closedReason: "", interview: null, nextAction: { text: "応募するか決める", due: day(2) },
+};
+const draft: AnswerDraft = { points: ["結論：設計から関われる環境を求めている", "前職で移行を担当し、判断から関わる面白さを知った"], script: "設計の判断から関われる環境で働きたいと考え、転職を決めました。", toConfirm: ["退職を決めた直接のきっかけ"] };
+const reply: ReplyDraft = { subject: "Re: 一次面接の日程について", body: "架空フードテック株式会社\nご担当者様\n\nお世話になっております。佐藤です。\n面接のご案内をいただき、ありがとうございます。\n［候補日］でお願いできますと幸いです。\n\nよろしくお願いいたします。\n\n佐藤 健", toConfirm: ["面接が可能な日時を3つ"] };
+const profile: ProfileDraft = { name: "佐藤 健", headline: "止められないサービスを、止めずに作り替えるモバイルエンジニア", experiences: [{ title: "オフライン予約の同期設計", company: "サンプル予約株式会社", period: "2024年", themes: ["技術的判断"], tech: ["Flutter", "SQLite"], situation: "通信が不安定な場所で予約が重複していた。", action: "端末で識別子を付け、サーバーを正とする同期を設計した。", result: "", reasoning: "", missing: ["重複は何件から何件に減りましたか。"] }] };
+
+/** Answers every task by looking at which schema was requested. */
 export class FakeAI implements AI {
-  authenticated = true;
-  prompts: string[] = [];
-  mode: "normal" | "block" | "malformed" | "error" = "normal";
-  delay = 0;
-  model = "test-model";
-  requestedModels: string[] = [];
-  requestedModes: string[] = [];
-  requestedImages: AIImage[][]=[];
-  chatChunkDelay = 10;
-  chatFailAfter?: number;
-  chatOutput?: string;
-  models() { return [{ id: "test-model", name: "Test Model",vision:false }, { id: "test-small", name: "Test Small",vision:true }]; }
-  visionModel(){return this.models().find(m=>m.id===this.model&&m.vision)??this.models().find(m=>m.vision);}
-  setModel(id: string) { this.model = id; }
-  async status() { return { authenticated: this.authenticated, provider: "openai-codex", model: this.model }; }
-  async login(interaction: LoginInteraction) {
-    const method = await interaction.prompt({ type: "select", message: "Login method", options: [{ id: "browser", label: "Browser" }] });
-    if (method !== "browser") throw new Error("Invalid method");
-    interaction.notify({ type: "auth_url", url: "https://auth.openai.com/oauth/authorize?test=1" });
-    const value = await interaction.prompt({ type: "manual_code", message: "Paste callback", signal: interaction.signal });
-    if (value !== "test-callback") throw new Error("PRIVATE_CREDENTIAL_MUST_NOT_APPEAR");
-    this.authenticated = true;
+  requests: { system: string; prompt: string }[] = [];
+  /** Replies to use first, in order. */
+  queue: string[] = [];
+  connected = true;
+  model = "demo-model";
+  constructor(private delay = 0) {}
+  async status(): Promise<AiStatus> {
+    return { connected: this.connected, model: this.connected ? this.model : "", models: this.connected ? [{ id: "demo-model", name: "Demo Model" }, { id: "demo-small", name: "Demo Small" }] : [], catalog: this.connected ? "ready" : "disconnected" };
   }
-  async ask(prompt: string, signal: AbortSignal, progress: (characters: number, delta?: string, cumulativeText?: string) => void, mode: AIMode = "algorithm",images?:AIImage[]) {
-    this.prompts.push(prompt);
-    this.requestedModels.push(images?.length?this.visionModel()!.id:this.model);
-    this.requestedImages.push(images??[]);
-    this.requestedModes.push(mode);
-    signal.throwIfAborted();
-    if (this.mode === "block") return new Promise<string>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
-    if (this.delay) await new Promise(resolve => setTimeout(resolve, this.delay));
-    signal.throwIfAborted();
-    if (this.mode === "error") throw new Error("PRIVATE_CREDENTIAL_MUST_NOT_APPEAR");
-    if (this.mode === "malformed") return '{"title":"incomplete"}';
-    if (mode === "chat" || mode === "teacher") {
-      const latest = JSON.parse(prompt.match(/最新一轮：([^\n]+)\n/)![1]);
-      const output = this.chatOutput ?? (mode === "teacher" ? `**代码观察**：${latest.page.editor?.includes("return nums.length") ? "目前返回的是整个数组长度，还没有区分连续片段。" : "你已经开始搭建片段状态。"}\n\n**想一想**：相邻两个数不再递增时，当前片段如何变化？\n\n**自己验证**：手动跟踪 \`[1, 2, 1, 2, 3]\`，区分当前片段与最长片段。\n\n此提示为隔离测试数据。` : `## 当前页面：${latest.page.title}\n\n你问的是：**${latest.user}**\n\n${latest.page.selectedText ? `选中的内容：${latest.page.selectedText}\n\n` : ''}结合这轮页面和之前的追问，先观察状态变化，再说明原因。\n\n\`\`\`dart\nfinal value = 1;\nprint(value);\n\`\`\`\n\n| 检查 | 原因 |\n| --- | --- |\n| 最新输入 | 确认当前状态 |\n\n- 先看题目约束\n- 再检查边界情况\n\n此回复为隔离测试数据。`);
-      let characters = 0, index = 0;
-      for (const delta of output.match(/[\s\S]{1,24}/g) ?? []) {
-        if (this.chatChunkDelay) await new Promise(resolve => setTimeout(resolve, this.chatChunkDelay));
-        signal.throwIfAborted(); characters += delta.length; progress(characters, delta);
-        if (++index === this.chatFailAfter) throw new Error("PRIVATE_CREDENTIAL_MUST_NOT_APPEAR");
-      }
-      return output;
-    }
-    if(mode==='study') {
-      let result:unknown;
-      if(prompt.startsWith('生成一组简短知识测试')) {
-        const slots=JSON.parse(prompt.match(/顺序保持一致：(\[[^\n]+\])。/u)![1]) as {point:{id:string;title:string;category:string};facet:string}[];
-        result={items:slots.map(s=>({pointId:s.point.id,facet:s.facet,prompt:s.facet==='write'?'定义一个整型变量，并创建一个含两个整数的列表。':s.point.category==='expression'?'用最多三个要点，简短说明结论、行动与验证。':s.point.title+'：用两条要点说明用途和使用边界。',starterCode:s.facet==='write'?'// TODO: 完成声明\n':'',reference:{keywords:['核心用途','使用边界'],explanation:'隔离测试学习参考。明确用途，再说明适用条件。',code:s.facet==='write'?'final count = 1;\nfinal values = <int>[1, 2];':'',requirements:[]}}))};
-      } else if(prompt.startsWith('评价知识短测')) {
-        const ids=JSON.parse(prompt.match(/必须为这些itemId各返回一次：(\[[^\n]+\])。/u)![1]) as string[];
-        const answers=JSON.parse(prompt.match(/用户提交：(\{[^\n]+\})。/u)![1]) as Record<string,string>;
-        result={items:ids.map(itemId=>({itemId,verdict:answers[itemId].includes('错误')?'incorrect':answers[itemId].includes('部分')?'partial':'correct',summary:'隔离评价：结合回答检查核心要点。',gaps:answers[itemId].includes('错误')?['复习适用边界。']:[]}))};
-      } else result={points:[{title:'来源中的状态边界',category:'concept',topic:'职责分离',description:'所选资料讨论状态和责任边界。',facets:['recall','apply']},{title:'来源中的结论表达',category:'expression',topic:'简洁表达',description:'先结论，再说明行动与验证。',facets:['explain']}]};
-      const output=JSON.stringify(result);progress(output.length);return output;
-    }
-    if(mode==="training"){
-      let result:unknown;
-      if(prompt.startsWith("生成一个小型"))result=sampleScenario;
-      else if(prompt.startsWith("回答压缩"))result=sampleCompression;
-      else if(prompt.startsWith("根据上一回答")){
-        const count=Number(prompt.match(/这是第(\d+)题/)![1]);
-        const sources=JSON.parse(prompt.match(/事实核对资料：(\[[^\n]+\])。/u)![1]);
-        result={feedback:{summary:"已有结论，但验证路径还需具体。",technical:"描述状态覆盖机制。",evidence:"未确认测试结果，不添加数据。",expression:"先结论，再给验证点。",gaps:["明确边界验证。"],keywords:["結論を先に伝える","変更点を限定する","境界条件を検証する"]},next:count>=8?null:{question:`どの検証条件を追加しますか？（追問${count}）`,kind:"technical",focus:"验证依据",keywords:["正常経路","失敗経路","境界条件"],answerBasis:"knowledge",evidenceNote:"通用验证练习，不作为本人项目事实。",sourceIds:[sources[0].id]},stopReason:count>=8?"已完成八题，请整理验证重点。":""};
-      }else if(prompt.startsWith("静态评价工程"))result=sampleDiagnosisReview;
-      else if(prompt.startsWith("复盘用户")){
-        const entries=JSON.parse(prompt.match(/逐题记录：(\[[^\n]+\])。/u)![1]) as {id:string;answer:string;feedback:string}[];
-        result={summary:"以实际记录为依据，优先练结论和验证。",observations:entries.map(e=>({entryId:e.id,content:e.answer?"已有行动，机制细节需补充。":"NE：未提供当时回答。",expression:e.answer?"把结论放在开头。":"NE：没有表达证据。",evidence:e.feedback?`实际反馈：${e.feedback}`:"NE：没有面试官明确反馈。",practice:"用三条要点说明本人行动与验证。",keywords:["結論","本人の行動","検証方法"]})),priorities:[{entryId:entries[0].id,kind:"compression",title:"练习短要点",reason:"记录中的回答需要突出结论。"},{entryId:entries[0].id,kind:"followup",title:"补充验证依据",reason:"记录没有说明验证条件。"},{entryId:entries[0].id,kind:"diagnosis",title:"定位异步状态故障",reason:"通过工程情境练习根因与验证。"}],nextSteps:["下一轮面试前整理三条关键要点。"]};
-      }else throw new Error("Unexpected training prompt");
-      const output=JSON.stringify(result);progress(output.length);return output;
-    }
-    if(mode==="library"){
-      const result=prompt.startsWith("识别附件")?{pages:(JSON.parse(prompt.match(/页码顺序：(\[[^\n]+\])。/u)![1])as number[]).map(number=>({number,text:`第${number}页：隔离视觉识别结果，状态建模与测试。`}))}:prompt.startsWith("为长资料")?{notes:"本段讨论职责与状态建模。"}:{title:"资料整理 · 测试记录",category:"技术知识",tags:["Flutter","状态管理","测试"],summary:"这份资料介绍状态管理、职责分离与测试验证。此结果为隔离测试数据。",keyPoints:["区分共通与特定状态。","清晰表达责任边界。","按状态转移验证。"],...(images?.length?{extractedText:"视觉识别测试：状态图、职责边界与测试。"}:{})};
-      const output=JSON.stringify(result);progress(output.length);return output;
-    }
-    if (mode === "interview") {
-      const resumeId = prompt.match(/"id":"(library-[a-f0-9-]+)"[^}]*"kind":"resume"/)?.[1] ?? "resume-test";
-      const result = prompt.startsWith("生成") ? {
-        title: "重点表达 · 隔离测试练习", introduction: "以下题目用于验证面试练习界面。",
-        questions: Array.from({ length: Number(prompt.match(/^生成(\d+)道/)![1]) }, (_, i) => ({
-          question: ["なぜ状態と責務を整理したのですか？", "ご自身が具体的に変更した点は何ですか？", "改善した結果をどう確認しましたか？"][i % 3],
-          kind: prompt.includes("共通 · 经验与表达") ? "behavioral" : "technical", focus: "結論と本人の行動を簡潔に説明する", keywords: ["結論：変更しやすい構造", "行動：共通状態と個別状態を分離", "結果：影響範囲を確認しやすくした"],
-          answerBasis: "experience", evidenceNote: "隔離テスト用の履歴資料。数値効果は未確認。", sourceIds: prompt.includes("职位定制 · 简历 × JD") ? [resumeId, prompt.includes('"id":"job-url-1"') ? "job-url-1" : "job-pasted"] : [resumeId],
-        })),
-      } : {
-        summary: "结论应先说清，再保留本人行动与结果。此处为隔离测试评价。",
-        items: (JSON.parse(prompt.match(/必须为以下题号各返回一次评价：(\[[^\n]+\])/u)![1]) as string[]).map(questionId => ({
-          questionId, assessment: "needs-focus", summary: "已有行动描述，把结论放在开头更清楚。",
-          dimensions: { relevance: "回答与状态整理相关。", conciseness: "背景可以缩短。", structure: "先说结论，再补行动。", evidence: "不添加未记录的量化结果。" },
-          strengths: ["说出了本人参与的改动。"], gaps: ["补一句验证方法。"], cuts: ["删掉与问题无关的背景介绍。"],
-          improvedKeywords: ["結論：変更に強い責務分離", "行動：状態と画面判断を整理", "検証：遷移ごとに期待値を確認"], followUp: "どの状態遷移をテストしましたか？",
-        })),
-      };
-      const output = JSON.stringify(result); progress(output.length); return output;
-    }
-    if (mode === "language") {
-      const concepts: string[] = JSON.parse(prompt.match(/字符串：(\[[^\n]+\])/u)![1]);
-      const language = prompt.match(/语言=([^；]+)；/u)![1];
-      const templates: Record<string, string> = {
-        Dart: "import 'dart:collection';\n\nvoid main() {\n  int count = 1;\n  String name = 'Dart';\n  final values = <int>[1, 2];\n  final labels = <String, int>{'one': 1};\n  final unique = <int>{1, 2};\n  final lookup = HashMap<String, int>()..addAll(labels);\n  print([count, name, values, unique, lookup]);\n}\n",
-        Kotlin: "fun main() {\n  val count: Int = 1\n  val name: String = \"Kotlin\"\n  val array = intArrayOf(1, 2)\n  val values = listOf(1, 2)\n  val labels = hashMapOf(\"one\" to 1)\n  val unique = setOf(1, 2)\n  println(listOf(count, name, array.toList(), values, labels, unique))\n}\n",
-        Swift: "let count: Int = 1\nlet name: String = \"Swift\"\nlet values: [Int] = [1, 2]\nlet labels: [String: Int] = [\"one\": 1]\nlet unique: Set<Int> = [1, 2]\nlet optional: Int? = nil\nprint(count, name, values, labels, unique, optional as Any)\n",
-        Python: "count: int = 1\nname: str = 'Python'\nvalues = [1, 2]\npair = (1, 2)\nlabels = {'one': 1}\nunique = {1, 2}\noptional = None\nprint(count, name, values, pair, labels, unique, optional)\n",
-        Go: "package main\n\nimport \"fmt\"\n\nfunc main() {\n  count := 1\n  name := \"Go\"\n  array := [2]int{1, 2}\n  values := []int{1, 2}\n  labels := map[string]int{\"one\": 1}\n  unique := map[int]struct{}{1: {}, 2: {}}\n  fmt.Println(count, name, array, values, labels, unique)\n}\n",
-        Java: "import java.util.*;\n\nclass Practice {\n  public static void main(String[] args) {\n    int count = 1;\n    String name = \"Java\";\n    int[] array = {1, 2};\n    List<Integer> values = new ArrayList<>(List.of(1, 2));\n    Map<String, Integer> labels = new HashMap<>(Map.of(\"one\", 1));\n    Set<Integer> unique = new HashSet<>(Set.of(1, 2));\n    System.out.println(List.of(count, name, Arrays.toString(array), values, labels, unique));\n  }\n}\n",
-        JavaScript: "const count = 1;\nconst name = 'JavaScript';\nconst values = [1, 2];\nconst labels = new Map([['one', 1]]);\nconst unique = new Set(values);\nconsole.log(count, name, values, labels, unique);\n",
-        TypeScript: "const count: number = 1;\nconst name: string = 'TypeScript';\nconst values: number[] = [1, 2];\nconst labels = new Map<string, number>([['one', 1]]);\nconst unique = new Set<number>(values);\nconsole.log(count, name, values, labels, unique);\n",
-      };
-      const exercises = Array.from({ length: Math.ceil(concepts.length / 2) }, (_, i) => ({ title: `写法练习 ${i + 1}`, concepts: concepts.slice(i * 2, i * 2 + 2),
-        instruction: `请定义并使用：${concepts.slice(i * 2, i * 2 + 2).join("；")}。`,
-        explanation: "先声明类型与初值，再使用容器。显式写出元素类型有助于看清类型边界，具体模板请对照上面的代码。",
-        benefits: ["把数据类型和用途表达清楚，减少混淆。"], pitfalls: ["变量不可重新赋值不一定意味着集合内容不可修改。"] }));
-      const content = { title: `${language} 基础写法练习`, introduction: "一次练习多个基础值与集合声明。", requirements: [`${language} 标准库；本结果仅为隔离测试数据。`],
-        starterCode: language === "Python" ? "# TODO: 完成这一组练习\n" : "// TODO: 完成这一组练习\n", templateCode: templates[language], exercises };
-      const output = JSON.stringify(content); progress(output.length); return output;
-    }
-    const problem = {
-      ...sampleProblem,
-      starterCode: prompt.includes("语言=Dart。") ? "int longestIncreasingRun(List<int> nums) {\n  // TODO\n}\n"
-        : prompt.includes("语言=Swift。") ? "func longestIncreasingRun(_ nums: [Int]) -> Int {\n  // TODO\n}\n"
-        : sampleProblem.starterCode,
-    };
-    const result = prompt.startsWith("生成") ? problem : prompt.startsWith("针对") ? sampleHint : prompt.startsWith("静态") ? sampleReview : sampleAnalysis;
-    const output = JSON.stringify(result); progress(output.length); return output;
+  refresh() { return this.status(); }
+  setModel(id: string) { this.model = id || "demo-model"; }
+  async ask({ system, prompt, signal }: Parameters<AI["ask"]>[0]) {
+    this.requests.push({ system, prompt });
+    await sleep(this.delay, undefined, { signal });
+    const queued = this.queue.shift();
+    if (queued !== undefined) return queued;
+    const has = (key: string) => prompt.slice(prompt.lastIndexOf("出力の JSON Schema")).includes(`"${key}"`);
+    const turns = prompt.match(/^候補者: /gm)?.length ?? 0;
+    const value = has("verdict") ? analysis : has("resumeEdits") ? documents : has("checklist") ? prep : has("headline") && has("phrases") ? feedback
+      : has("priorities") ? { ...mockReport, turns: Array.from({ length: (prompt.match(/^\d+\. 面接官: /gm) ?? [""]).length }, () => mockReport.turns[0]) } : has("likelyConcerns") ? debriefReport : has("issues") ? review : has("applicationId") ? intake : has("subject") ? reply : has("experiences") ? profile
+      : has("question") ? { question: ["自己紹介をお願いします。", ...prep.questions.map(q => q.question), "最後に、ご質問はありますか。"][turns % 5] } : draft;
+    return JSON.stringify(value);
   }
+  async login({ onPage, signal }: LoginEvents) { onPage("https://example.com/authorize"); await sleep(4_000, undefined, { signal }); this.connected = true; }
+  async close() {}
 }
+
+export function demoState(): State {
+  const at = iso(-1), answer = (id: string, category: string, question: string, script: string, points: string[], status: string, targetSeconds = 60) => ({ id, category, question, script, points, status, targetSeconds, updatedAt: iso(-5) });
+  const input: z.input<typeof State> = {
+    version: 2,
+    profile: {
+      name: "佐藤 健", headline: profile.headline, resumeFile: "職務経歴書_佐藤健.docx", resumeText: resume, resumeUpdatedAt: iso(-6), review: { ...review, at: iso(-6), resolved: [2] },
+      conditions: { roles: "モバイルリード、フルスタック", salary: "750万円以上", location: "東京", workStyle: "出社は週1日まで", startDate: "すぐに可能", other: "設計の判断から関われること" },
+      coachNotes: "説明が長くなり、結論が遅れやすい。最初の一文で質問に答える。",
+    },
+    experiences: [
+      { ...profile.experiences[0], id: "exp-sync", reasoning: "最後に書いた端末を優先する案は、店舗側の変更を消す恐れがあるため採らなかった。", updatedAt: at },
+      { id: "exp-migrate", title: "止めずに進めた Flutter 移行", company: "サンプル予約株式会社", period: "2025年", themes: ["リード", "技術的判断"], tech: ["Flutter", "Kotlin"], situation: "Android と iOS で二重に実装していた。", action: "画面単位の切り替えを設計し、3名で進めた。", result: "移行中も毎月リリースを続けた。", reasoning: "全面的な書き換えは、数か月更新が止まるため避けた。", missing: [], updatedAt: at },
+    ],
+    answers: [
+      answer("ans-intro", "basic", "自己紹介をお願いします。", prep.introduction, ["軸：止められないサービスの設計", "移行とオフライン同期", "応募先との接点"], "ready"),
+      answer("ans-leave", "career", "前職を退職した理由を教えてください。", "", ["設計の判断から関わりたい"], "draft", 40),
+      answer("ans-fail", "experience", "仕事での失敗と、そこから変えたことを教えてください。", "", [], "draft", 90),
+      answer("ans-why", "technical", "なぜ段階的な移行を選んだのですか。", feedback.improved, ["リリースを止めない", "画面単位で戻せる"], "ready"),
+      answer("ans-ask", "reverse", "最後に質問はありますか。", "このポジションに、最初の3か月で期待されることは何ですか。", [], "ready", 20),
+    ] as z.input<typeof State>["answers"],
+    applications: [
+      { id: "app-food", company: "架空フードテック株式会社", role: "モバイルエンジニア（リード候補）", stage: "interviewing", channel: "Findy", url: "https://example.com/jobs/1", salary: "700万円〜950万円", location: "東京（週2日出社）", posting, appliedOn: day(-16), analysis: { ...analysis, at: iso(-17) }, documents: { ...documents, at: iso(-17) }, nextAction: { text: "面接官の登壇資料を読む", due: day(0) }, notes: "担当：採用の田中さん（架空）",
+        interviews: [
+          { id: "int-casual", kind: "casual", at: `${day(-9)}T19:00`, minutes: 45, place: "https://example.com/meet/a", people: "人事", status: "done", result: "passed", debrief: { asked: [{ question: "決済の経験はありますか。", answer: "ないと答えたが、説明が長くなった。", feeling: "bad" }, { question: "移行はどう進めましたか。", answer: "段階移行の話をした。", feeling: "good" }], notes: "チームは5名。", at: iso(-9) }, debriefReport: { ...debriefReport, at: iso(-9) } },
+          { id: "int-tech", kind: "technical", at: `${day(2)}T14:00`, minutes: 60, place: "https://example.com/meet/b", people: "モバイルチームのリーダー", prep: { ...prep, at } },
+        ], log: [{ at: iso(-17), text: "登録" }, { at: iso(-16), text: "検討中 → 書類選考" }, { at: iso(-10), text: "書類選考 → 面接中" }], createdAt: iso(-17), updatedAt: at },
+      { id: "app-clinic", company: "例示クリニックシステムズ株式会社", role: "Flutter エンジニア", stage: "interviewing", channel: "doda", interviews: [{ id: "int-first", kind: "first", at: `${day(-1)}T11:00`, minutes: 60 }], appliedOn: day(-20), log: [], createdAt: iso(-21), updatedAt: at },
+      { id: "app-logi", company: "サンプル物流テクノロジー株式会社", role: "フルスタックエンジニア", stage: "applied", channel: "エージェント", appliedOn: day(-12), log: [], createdAt: iso(-13), updatedAt: iso(-12) },
+      { id: "app-edu", company: "架空エデュケーション株式会社", role: "テックリード（モバイル／バックエンド）", stage: "interested", channel: "スカウト", posting, analysis: { ...analysis, verdict: "consider", reason: "経験は合いますが、出社の条件が希望と違います。", at }, nextAction: { text: "出社日数を確認する", due: day(-1) }, log: [], createdAt: iso(-3), updatedAt: at },
+      { id: "app-map", company: "見本マップ株式会社", role: "Android エンジニア", stage: "interested", posting, log: [], createdAt: iso(-1), updatedAt: at },
+      { id: "app-bank", company: "テスト銀行デジタル株式会社", role: "モバイルアプリエンジニア", stage: "closed", closedReason: "rejected", appliedOn: day(-40), log: [], createdAt: iso(-45), updatedAt: iso(-30) },
+    ],
+    practices: [
+      { id: "pra-why", mode: "single", title: "なぜ段階的な移行を選んだのですか。", answerId: "ans-why", turns: [{ question: "なぜ段階的な移行を選んだのですか。", answer: "もともとチームには二つのアプリがあって、いろいろ課題がありまして、それで画面ごとに切り替えることをやらせていただいておりました。", seconds: 96, feedback, at: iso(-4) }, { question: "なぜ段階的な移行を選んだのですか。", answer: "リリースを止めないためです。画面ごとに切り替え、問題があれば戻せるようにしました。", seconds: 48, feedback: { ...feedback, headline: "結論が最初に来ました。次は、移行期間の負担にも一文触れましょう。", scores: { conclusion: "good", specificity: "fair", length: "good", japanese: "good" } }, at: iso(-1) }], createdAt: iso(-4), updatedAt: iso(-1) },
+      { id: "pra-intro", mode: "single", title: "自己紹介をお願いします。", answerId: "ans-intro", createdAt: iso(-12), updatedAt: iso(-3), turns: [[-12, 104, "poor", "poor"], [-9, 78, "good", "fair"], [-6, 66, "good", "good"], [-3, 58, "good", "good"]].map(([ago, seconds, conclusion, length]) => ({
+        question: "自己紹介をお願いします。", at: iso(ago as number), seconds: seconds as number,
+        answer: conclusion === "poor" ? "ええと、最初の会社に入ったのが2017年でして、そこから順番にお話ししますと、いろいろなアプリを担当してきました。" : "佐藤健です。止められないサービスを、止めずに作り替えることを軸に、約9年モバイル開発をしてきました。",
+        feedback: { ...feedback, scores: { conclusion: conclusion as "good", specificity: "good" as const, length: length as "good", japanese: "good" as const } },
+      })) },
+      { id: "pra-mock", mode: "mock", title: "カジュアル面談の模擬", interviewKind: "casual", applicationId: "app-food", plannedTurns: 1, turns: [{ question: "自己紹介をお願いします。", answer: "佐藤です。約9年モバイル開発をしてきました。", seconds: 35 }], report: { ...mockReport, at: iso(-10) }, createdAt: iso(-10), updatedAt: iso(-10) },
+    ],
+  };
+  return State.parse(input);
+}
+export const emptyState = () => State.parse({ version: 2 });

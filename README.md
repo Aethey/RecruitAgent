@@ -51,4 +51,6 @@ npm test        # テスト
 
 データの定義は `src/shared/`、AI と保存は `src/server/`、画面は `src/web/` にあります。設定は `.env.example` を `.env` にコピーして変更します。変更点は [CHANGELOG.md](CHANGELOG.md) にあります。
 
+コードは AI エージェントが書き、別のエージェントによるレビューと自動テストで確かめています。進め方と、まだ確かめていないことは [DEVELOPMENT.md](DEVELOPMENT.md) にあります。
+
 MIT ライセンス

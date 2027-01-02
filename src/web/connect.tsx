@@ -1,11 +1,38 @@
 // AI sign-in. The server holds the credentials; the browser only shows the steps.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { LoginView } from "../shared/model.ts";
+import { AI_PROVIDERS, type AiProvider, type AiStatus, type LoginView } from "../shared/model.ts";
 import { api } from "./api.ts";
-import { loadAi, message, notify, openDialog, useStore } from "./store.ts";
-import { CopyButton, Dialog, ErrorText, ExternalLink, TextField } from "./ui.tsx";
+import { loadAi, message, notify, openDialog, quick, useAppState, useStore } from "./store.ts";
+import { Choice, CopyButton, Dialog, ErrorText, ExternalLink, Mark, optionsOf, TextField } from "./ui.tsx";
 
-export function ConnectPanel({ onDone }: { onDone?: () => void }) {
+/** Which AI to use, and then either how to connect it or `children`. */
+export function AiConnection({ onDone, children }: { onDone?: () => void; children?: (ai: AiStatus) => ComponentChildren }) {
+  const { settings: { provider } } = useAppState();
+  const { ai } = useStore();
+  const choose = (next: AiProvider) => void quick(() => api.saveSettings({ provider: next }), `${AI_PROVIDERS[next]}を使います`).then(() => loadAi());
+  return (
+    <div class="connect">
+      <Choice legend="使うAI" value={provider} onValue={choose} options={optionsOf(AI_PROVIDERS) as { value: AiProvider; label: string }[]} />
+      {ai?.provider !== provider ? <p class="muted">接続を確認しています。<button type="button" class="quiet" onClick={() => void loadAi()}>もう一度確認</button></p>
+        : ai.connected ? <>
+          <Mark name="check" tone="good" label="接続済み" />
+          {ai.destination && <p>AIに頼んだときの内容は、Claude Codeの設定にしたがって<strong>{ai.destination}</strong>に送られます。</p>}
+          {children?.(ai)}
+        </>
+        : provider === "claude" ? <ClaudeCodeSteps reason={ai.reason} /> : <CodexLogin onDone={onDone} />}
+    </div>
+  );
+}
+function ClaudeCodeSteps({ reason }: { reason?: string }) {
+  const [busy, setBusy] = useState(false);
+  return <>
+    <p>このパソコンのClaude Codeを使います。サインインと送信先は、Claude Codeの設定にしたがいます。AIに頼んだときだけ、必要な内容が送られます。</p>
+    {reason && <ErrorText text={reason} />}
+    <div class="actions"><button type="button" class="primary" disabled={busy} onClick={() => { setBusy(true); void loadAi(api.refreshAi).finally(() => setBusy(false)); }}>{busy ? "確かめています" : "もう一度確かめる"}</button></div>
+  </>;
+}
+function CodexLogin({ onDone }: { onDone?: () => void }) {
   const [login, setLogin] = useState<LoginView | null>(null);
   const [callback, setCallback] = useState("");
   const [error, setError] = useState("");
@@ -59,6 +86,5 @@ export function ConnectPanel({ onDone }: { onDone?: () => void }) {
 }
 export function ConnectDialog() {
   const close = () => openDialog(null);
-  const { ai } = useStore();
-  return <Dialog title="AIを接続する" onClose={close}>{ai?.connected ? <p>接続済みです。</p> : <ConnectPanel onDone={close} />}</Dialog>;
+  return <Dialog title="AIを接続する" onClose={close}><AiConnection onDone={close} /></Dialog>;
 }

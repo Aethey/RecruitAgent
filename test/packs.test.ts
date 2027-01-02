@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
+import { ChosenAI } from "../src/server/ai/choice.ts";
 import { createApp } from "../src/server/http.ts";
 import { Store } from "../src/server/store.ts";
 import { Answer, PackFile, type State } from "../src/shared/model.ts";
@@ -20,7 +21,7 @@ const q = (question: string, extra: object = {}) => ({ category: "technical", qu
 async function start(t: TestContext, initial: State = emptyState()) {
   const dir = await mkdtemp(join(tmpdir(), "recruitagent-packs-")), path = join(dir, "v2.json"), store = new Store(path), ai = new FakeAI();
   await store.replace(initial);
-  const app = createApp({ store, ai, publicDir: resolve("public") });
+  const app = createApp({ store, ai: new ChosenAI({ codex: ai, claude: new FakeAI(0, "claude") }, initial.settings), publicDir: resolve("public") });
   await new Promise<void>(done => app.server.listen(0, "127.0.0.1", done));
   const base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
   t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });

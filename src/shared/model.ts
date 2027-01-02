@@ -280,10 +280,17 @@ export const Practice = z.object({
 });
 export type Practice = z.infer<typeof Practice>;
 
+/** Which AI on this computer does the work. */
+export const AI_PROVIDERS = { codex: "ChatGPT / Codex", claude: "Claude Code" } as const;
+export type AiProvider = keyof typeof AI_PROVIDERS;
+
 export const Settings = z.object({
   /** Language of advice. Anything to be said or sent is always Japanese. */
   coachLanguage: z.enum(["ja", "zh"]).default("ja"),
+  provider: z.enum(["codex", "claude"]).default("codex"),
+  /** The model used with Codex. Kept apart, so that switching back finds it again. */
   model: z.string().max(150).default(""),
+  claudeModel: z.string().max(150).default(""),
   /** The practice pack that questions come from; "" for all questions. */
   practicePackId: z.string().max(80).default(""),
 });
@@ -452,5 +459,11 @@ export const Inputs = {
   intake: Intake.extend({ posting: z.string().max(60_000).default(""), url: z.string().max(2_000).default("") }),
 } as const;
 
-export type AiStatus = { connected: boolean; model: string; models: { id: string; name: string }[]; catalog: "ready" | "disconnected" | "unavailable" };
+export type AiStatus = {
+  provider: AiProvider; connected: boolean; model: string; models: { id: string; name: string }[]; catalog: "ready" | "disconnected" | "unavailable";
+  /** Why it is not connected, and what the user can do. */
+  reason?: string;
+  /** Who receives what is sent, when the user's own settings decide that. */
+  destination?: string;
+};
 export type LoginView = { id: string; status: "pending" | "done" | "error" | "cancelled"; url?: string; code?: string; needsCallback: boolean; message?: string };

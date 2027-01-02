@@ -51,8 +51,11 @@ export const mutate = (call: () => Promise<Mutation>): Promise<Mutation> =>
   inOrder(async () => { const result = await call(); set({ state: result.state }); return result; });
 export const refresh = () => inOrder(async () => { set({ state: (await api.state()).state, loadError: "" }); });
 
+let asked = 0;
 export async function loadAi(call: () => Promise<AiStatus> = api.ai) {
-  try { set({ ai: await call() }); } catch { /* The next AI request reports the problem. */ }
+  const turn = ++asked;
+  // After a change of AI, a slow answer about the previous one must not replace the new one.
+  try { const ai = await call(); if (turn === asked) set({ ai }); } catch { /* The next AI request reports the problem. */ }
 }
 export async function load() {
   try { await refresh(); } catch (error) { set({ loadError: message(error) }); return; }

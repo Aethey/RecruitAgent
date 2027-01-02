@@ -1,6 +1,8 @@
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { loadConfig, openBrowser, root, serverPort } from "../../scripts/runtime.mjs";
+import { ChosenAI } from "./ai/choice.ts";
+import { ClaudeCodeAI } from "./ai/claude-code.ts";
 import { CodexAI } from "./ai/codex.ts";
 import { CodexVoices } from "./ai/codex-voice.ts";
 import { createApp } from "./http.ts";
@@ -11,7 +13,8 @@ const port = serverPort(), dataDir = resolve(root, process.env.DATA_DIR ?? "data
 // 1.0 kept its records in state.json. 2.0 never touches that file.
 const store = new Store(resolve(dataDir, "v2.json"));
 await store.load();
-const ai = await CodexAI.create(dataDir, store.snapshot().settings.model);
+const { settings } = store.snapshot();
+const ai = new ChosenAI({ codex: await CodexAI.create(dataDir, settings.model), claude: new ClaudeCodeAI() }, settings);
 const app = createApp({ store, ai, publicDir: resolve(root, "public"), voice: new CodexVoices() });
 app.server.on("error", error => {
   console.error("code" in error && error.code === "EADDRINUSE" ? `ポート ${port} は使用中です。` : error);

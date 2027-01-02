@@ -8,7 +8,7 @@ import { Answer, Application, Experience, Inputs, MAX_ATTEMPTS, type State } fro
 import { chooseQuestions, packAnswers } from "../shared/packs.ts";
 import { CODEX_VOICES, READING_RATES, type CodexVoice, type ReadingRate } from "../shared/voice.ts";
 import { Login } from "./ai/login.ts";
-import type { AI } from "./ai/types.ts";
+import type { ChosenAI } from "./ai/choice.ts";
 import type { Voice } from "./ai/codex-voice.ts";
 import { Coach } from "./coach.ts";
 import { AppError, describe } from "./errors.ts";
@@ -48,7 +48,7 @@ async function json(request: IncomingMessage): Promise<unknown> {
 const NO_VOICE: Voice = { status: async () => ({ available: false }), open: async () => { throw new AppError(503, "Codexの声は使えません。"); }, end: async () => {}, close: async () => {} };
 const VoiceOffer = z.object({ sdp: z.string().min(1).max(20_000), voice: z.enum(Object.keys(CODEX_VOICES) as [CodexVoice]), rate: z.enum(Object.keys(READING_RATES) as [ReadingRate]) });
 
-export function createApp({ store, ai, publicDir, reader = readPosting, voice = NO_VOICE }: { store: Store; ai: AI; publicDir: string; reader?: PostingReader; voice?: Voice }) {
+export function createApp({ store, ai, publicDir, reader = readPosting, voice = NO_VOICE }: { store: Store; ai: ChosenAI; publicDir: string; reader?: PostingReader; voice?: Voice }) {
   const tasks = new Tasks(), login = new Login(ai), coach = new Coach(store, ai, tasks, reader);
 
   /** Applies a change and answers with the new state. */
@@ -94,7 +94,7 @@ export function createApp({ store, ai, publicDir, reader = readPosting, voice = 
     ["PATCH", /^\/api\/settings$/, async ({ request }) => {
       const value = sent("settings", await json(request));
       const result = await change(s => { Object.assign(s.settings, value); });
-      if (value.model !== undefined) ai.setModel(value.model);
+      ai.use(result.state.settings);
       return result;
     }],
 
@@ -200,6 +200,7 @@ export function createApp({ store, ai, publicDir, reader = readPosting, voice = 
       // Work on the old records must not finish into the restored ones.
       await tasks.stop();
       await store.replace(state);
+      ai.use(state.settings);
       return { state: store.snapshot() };
     }],
   ];

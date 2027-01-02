@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { gunzipSync } from "node:zlib";
 import type { State, TaskView } from "../src/shared/model.ts";
+import { ChosenAI } from "../src/server/ai/choice.ts";
 import { createApp } from "../src/server/http.ts";
 import { Store } from "../src/server/store.ts";
 import { analysis, demoState, emptyState, FakeAI, posting, resume } from "./fixtures.ts";
@@ -14,7 +15,8 @@ import { analysis, demoState, emptyState, FakeAI, posting, resume } from "./fixt
 async function start(t: TestContext, initial: State = emptyState(), ai = new FakeAI()) {
   const dir = await mkdtemp(join(tmpdir(), "recruitagent-test-")), store = new Store(join(dir, "v2.json"));
   await store.replace(initial);
-  const app = createApp({ store, ai, publicDir: resolve("public"), reader: async url => `${url}\n${posting}` });
+  const claude = new FakeAI(0, "claude");
+  const app = createApp({ store, ai: new ChosenAI({ codex: ai, claude }, initial.settings), publicDir: resolve("public"), reader: async url => `${url}\n${posting}` });
   await new Promise<void>(done => app.server.listen(0, "127.0.0.1", done));
   const base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
   t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
@@ -29,7 +31,7 @@ async function start(t: TestContext, initial: State = emptyState(), ai = new Fak
     const done = await call("GET", `/api/tasks/${task.id}`);
     return { ...done, result: done.task.result };
   }
-  return { dir, store, ai, base, call, task };
+  return { dir, store, ai, claude, base, call, task };
 }
 const withResume = () => { const s = emptyState(); s.profile.resumeText = resume; return s; };
 
@@ -238,4 +240,18 @@ test("同じ記録をほかのアプリが書き換えたら、上書きしな�
   await other.update(s => { s.profile.headline = "別の画面で変更"; });
   await call("PATCH", "/api/profile", { headline: "こちらで変更" }, 409);
   assert.match(await readFile(join(dir, "v2.json"), "utf8"), /別の画面で変更/);
+});
+test("選んだAIだけに送り、もう一方のモデルの選択は残す", async t => {
+  const { call, task, ai, claude } = await start(t, demoState());
+  await call("PATCH", "/api/settings", { model: "demo-small" });
+  assert.equal((await call("GET", "/api/ai")).provider, "codex");
+  await call("PATCH", "/api/settings", { provider: "claude" });
+  assert.equal((await call("GET", "/api/ai")).provider, "claude");
+  await task("draftAnswer", { question: "自己紹介をお願いします。" });
+  assert.equal(claude.requests.length, 1); assert.equal(ai.requests.length, 0);
+  const { state } = await call("PATCH", "/api/settings", { provider: "codex" });
+  assert.equal(state.settings.model, "demo-small"); assert.equal(ai.model, "demo-small");
+  await task("draftAnswer", { question: "自己紹介をお願いします。別の質問" });
+  assert.equal(claude.requests.length, 1); assert.equal(ai.requests.length, 1);
+  await call("PATCH", "/api/settings", { provider: "other" }, 400);
 });
